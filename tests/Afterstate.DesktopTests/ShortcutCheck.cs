@@ -53,20 +53,40 @@ internal static class ShortcutCheck
 
     private static void CreateShortcut(string path, string executable, string workingDirectory, string arguments)
     {
-        var type = Type.GetTypeFromProgID("WScript.Shell", throwOnError: true)!;
-        dynamic shell = Activator.CreateInstance(type)!;
+        // WScript.Shell uses the system code page when saving .lnk files on some
+        // Windows configurations. Build the fixture with the native Unicode API.
+        var type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"), throwOnError: true)!;
+        var link = (IShellLinkW)Activator.CreateInstance(type)!;
         try
         {
-            dynamic shortcut = shell.CreateShortcut(path);
-            try
-            {
-                shortcut.TargetPath = executable;
-                shortcut.WorkingDirectory = workingDirectory;
-                shortcut.Arguments = arguments;
-                shortcut.Save();
-            }
-            finally { Marshal.ReleaseComObject((object)shortcut); }
+            link.SetPath(executable);
+            link.SetWorkingDirectory(workingDirectory);
+            link.SetArguments(arguments);
+            ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Save(path, true);
         }
-        finally { Marshal.ReleaseComObject((object)shell); }
+        finally { Marshal.ReleaseComObject(link); }
+    }
+
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IShellLinkW
+    {
+        void GetPath(nint file, int length, nint data, uint flags);
+        void GetIDList(out nint id);
+        void SetIDList(nint id);
+        void GetDescription(nint text, int length);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory(nint directory, int length);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string directory);
+        void GetArguments(nint arguments, int length);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string arguments);
+        void GetHotkey(out ushort hotkey);
+        void SetHotkey(ushort hotkey);
+        void GetShowCmd(out int command);
+        void SetShowCmd(int command);
+        void GetIconLocation(nint file, int length, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string file, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(nint owner, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
     }
 }
