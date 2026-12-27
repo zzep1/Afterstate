@@ -244,6 +244,7 @@ try
         var results = runner.RunAsync([file, app with { DelaySeconds = 5 }, link], stop.Token).GetAwaiter().GetResult();
         Assert(results.Single().Success && calls.SequenceEqual([file]));
     });
+    HistoryChecks.Run(Check);
     Console.WriteLine($"{passed} passed");
 }
 finally { root.Delete(recursive: true); }

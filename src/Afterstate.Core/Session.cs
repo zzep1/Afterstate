@@ -16,6 +16,10 @@ public sealed record SessionItem(ItemKind Kind, string Target,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FocusIfOpen { get; init; }
 
+    // Missing in v0.1–0.3. Old rows are always kept when refreshing open programs.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FromQuickSave { get; init; }
+
     [JsonIgnore]
     public bool CanFocus => Kind is ItemKind.Application or ItemKind.PackagedApp;
 
@@ -69,7 +73,7 @@ public sealed record SessionItem(ItemKind Kind, string Target,
 
     public bool IsValid()
     {
-        if (DelaySeconds is < 0 or > MaxDelay || (FocusIfOpen && !CanFocus)) return false;
+        if (DelaySeconds is < 0 or > MaxDelay || ((FocusIfOpen || FromQuickSave) && !CanFocus)) return false;
         if (Kind == ItemKind.SteamGame) return IsSteamId(Target);
         if (Kind == ItemKind.Link) return IsWebAddress(Target);
         if (Kind == ItemKind.PackagedApp) return IsPackagedId(Target);
@@ -116,6 +120,10 @@ public sealed record Session
         if (Items.Any(item => item is null || !item.IsValid()))
             throw new InvalidDataException("Проверьте пути и адреса в списке.");
     }
+
+    public bool SameContent(Session other) =>
+        Title == other.Title && Category == other.Category && Note == other.Note &&
+        Preview == other.Preview && Items.SequenceEqual(other.Items);
 
     public bool Contains(string query)
     {
