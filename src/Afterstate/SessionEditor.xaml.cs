@@ -17,6 +17,7 @@ public partial class SessionEditor : UserControl
     private readonly SessionStore _store;
     private readonly Session _original;
     private readonly List<SessionItem> _items;
+    internal bool Capturing { get; private set; }
     private byte[]? _capture;
     private Guid? _preview;
     private SessionItem[]? _candidates;
@@ -334,6 +335,7 @@ public partial class SessionEditor : UserControl
 
     private async void CaptureClick(object sender, RoutedEventArgs e)
     {
+        Capturing = true;
         var state = _owner.WindowState;
         try
         {
@@ -350,6 +352,7 @@ public partial class SessionEditor : UserControl
         }
         finally
         {
+            Capturing = false;
             _owner.Show();
             _owner.WindowState = state;
             _owner.Activate();

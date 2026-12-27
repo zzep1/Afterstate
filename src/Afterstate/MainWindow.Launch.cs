@@ -97,6 +97,7 @@ public partial class MainWindow
             }
         }
         finally { _running = null; }
+        if (_exitAfterLaunch) { _exitAfterLaunch = false; ExitApplication(); return; }
         ShowReport(report);
     }
 

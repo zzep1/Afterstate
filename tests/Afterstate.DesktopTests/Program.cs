@@ -34,9 +34,16 @@ internal static class Program
         {
             try
             {
+                if (args.Contains("--controls"))
+                {
+                    await DesktopControlCheck.Run();
+                    app.Shutdown(0);
+                    return;
+                }
                 var output = args.FirstOrDefault(arg => arg != "--shell");
                 SteamCheck.Run();
                 FocusCheck.Run();
+                await PreferencesCheck.Run(output);
                 await QuickSaveCheck.Run(output);
                 await HistoryCheck.Run(output);
                 await SteamPickerCheck.Run(output);

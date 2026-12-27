@@ -21,11 +21,13 @@ public partial class MainWindow : Window
     private QuickSavePanel? Quick => EditorSlot.Content as QuickSavePanel;
     private SessionEditor? Editor => EditorSlot.Content as SessionEditor;
 
-    internal MainWindow(SessionStore store, Action<SessionItem> open)
+    internal MainWindow(SessionStore store, Action<SessionItem> open, PreferenceStore? preferences = null)
     {
         _store = store;
         _open = open;
+        _preferences = preferences;
         InitializeComponent();
+        ReadPreferences();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
         SetLayout(false);
@@ -47,6 +49,7 @@ public partial class MainWindow : Window
         {
             ShowWarning("Не удалось открыть библиотеку. Проверьте доступ к папке сессий.", ex.Message);
         }
+        if (_preferenceWarning != null) ShowWarning(_preferenceWarning, "Проверьте настройки Afterstate.");
         Welcome.Visibility = _sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         if (_sessions.Count == 0)
         {
@@ -209,7 +212,7 @@ public partial class MainWindow : Window
     private void InfoClick(object sender, RoutedEventArgs e) =>
         Dialog("Локальная библиотека", "Записи и снимки находятся в папке\n" + App.DataPath +
             "\n\nAfterstate хранит пути и веб-адреса. Содержимое файлов, вкладки браузера и несохранённые изменения не копируются." +
-            "\n\nCtrl + N    Новая сессия\nCtrl + F    Поиск\nCtrl + S    Сохранить\nEsc           Назад");
+            $"\n\n{Options.Shortcut}    Быстрое сохранение\nCtrl + N    Новая сессия\nCtrl + F    Поиск\nCtrl + S    Сохранить\nEsc           Назад");
 
     private void OnKey(object sender, KeyEventArgs e)
     {
@@ -221,6 +224,17 @@ public partial class MainWindow : Window
         if (Overlay.Visibility == Visibility.Visible)
         {
             if (e.Key == Key.Escape) { Dismiss(sender, e); e.Handled = true; }
+            return;
+        }
+        var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (EditorSlot.Content is PreferencesPanel preferences)
+        {
+            e.Handled = preferences.HandleKey(key, Keyboard.Modifiers);
+            return;
+        }
+        if (HandleShortcut(key, Keyboard.Modifiers))
+        {
+            e.Handled = true;
             return;
         }
         if (EditorSlot.Content is HistoryPanel)
@@ -249,8 +263,6 @@ public partial class MainWindow : Window
             if (Editor != null) Editor.Back();
             else Query.Clear();
         }
-        else if (e.Key == Key.S && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && Editor == null)
-            _ = QuickSaveAsync();
         else if (Keyboard.Modifiers != ModifierKeys.Control) return;
         else if (e.Key == Key.S && Editor != null) Editor.Save();
         else if (e.Key == Key.N && Editor == null) StartEdit();
@@ -261,14 +273,24 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (_running != null) { StopLaunch(); e.Cancel = true; }
-        else if (Editor is { Changed: true } || Settings is { Changed: true } || Quick is { Changed: true })
+        if (!_exiting && _desktop is { InTray: true })
         {
             e.Cancel = true;
-            Dialog("Закрыть Afterstate?", "Изменения в сессии не сохранены.", "Закрыть", () =>
+            Hide();
+        }
+        else if (_running != null)
+        {
+            _exitAfterLaunch = _exiting;
+            StopLaunch();
+            e.Cancel = true;
+        }
+        else if (HasUnsavedChanges)
+        {
+            e.Cancel = true;
+            Dialog("Закрыть Afterstate?", "Несохранённые изменения будут потеряны.", "Закрыть", () =>
             {
                 FinishEdit(false);
-                Close();
+                ExitApplication();
             });
         }
         base.OnClosing(e);
@@ -276,6 +298,7 @@ public partial class MainWindow : Window
 
     private void WindowChanged(object sender, EventArgs e)
     {
+        if (WindowState != WindowState.Minimized) _visibleState = WindowState;
         bool large = WindowState == WindowState.Maximized;
         Frame.Margin = new Thickness(large ? SystemParameters.WindowResizeBorderThickness.Left + 4 : 0);
         MaxButton.Tag = FindResource(large ? "Restore" : "Maximize");
