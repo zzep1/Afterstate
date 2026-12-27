@@ -1,18 +1,44 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace Afterstate.Core;
 
-public enum ItemKind { Application, File, Folder, Link }
+public enum ItemKind { Application, File, Folder, Link, PackagedApp, Shortcut }
 
-public sealed record SessionItem(ItemKind Kind, string Target)
+public sealed record SessionItem(ItemKind Kind, string Target,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName = null)
 {
     [JsonIgnore]
-    public string Name => Kind switch
+    public bool IsProgram => Kind is ItemKind.Application or ItemKind.PackagedApp or ItemKind.Shortcut;
+
+    [JsonIgnore]
+    public ItemKind IconKind => IsProgram ? ItemKind.Application : Kind;
+
+    [JsonIgnore]
+    public string Name => IsProgram && !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName : Kind switch
     {
         ItemKind.Link => new Uri(Target).Host,
-        ItemKind.Application => Path.GetFileNameWithoutExtension(Target),
+        ItemKind.Application or ItemKind.Shortcut => Path.GetFileNameWithoutExtension(Target),
+        ItemKind.PackagedApp => Target,
         _ => Path.GetFileName(Path.TrimEndingDirectorySeparator(Target)) is { Length: > 0 } name ? name : Target
     };
+
+    public static SessionItem FromPath(string path)
+    {
+        if (Directory.Exists(path)) return new(ItemKind.Folder, path);
+        var kind = Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".exe" => ItemKind.Application,
+            ".lnk" => ItemKind.Shortcut,
+            _ => ItemKind.File
+        };
+        return new(kind, path);
+    }
+
+    // Packaged IDs contain a package family, a separator and an application ID.
+    // They never contain a shell prefix, arguments or a file path.
+    public static bool IsPackagedId(string? value) => value is { Length: <= 128 } &&
+        Regex.IsMatch(value, @"\A[A-Za-z0-9.-]{3,50}_[A-Za-z0-9]{13}![A-Za-z0-9.-]{1,64}\z");
 
     public static bool IsWebAddress(string? text) =>
         !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl) &&
@@ -22,12 +48,17 @@ public sealed record SessionItem(ItemKind Kind, string Target)
     public bool IsValid()
     {
         if (Kind == ItemKind.Link) return IsWebAddress(Target);
+        if (Kind == ItemKind.PackagedApp) return IsPackagedId(Target);
         if (!Enum.IsDefined(Kind) || string.IsNullOrWhiteSpace(Target) ||
             !Path.IsPathFullyQualified(Target) || Target.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
             return false;
 
-        return Kind != ItemKind.Application ||
-            Path.GetExtension(Target).Equals(".exe", StringComparison.OrdinalIgnoreCase);
+        return Kind switch
+        {
+            ItemKind.Application => Path.GetExtension(Target).Equals(".exe", StringComparison.OrdinalIgnoreCase),
+            ItemKind.Shortcut => Path.GetExtension(Target).Equals(".lnk", StringComparison.OrdinalIgnoreCase),
+            _ => true
+        };
     }
 
     public bool Matches(SessionItem other) =>
@@ -65,6 +96,6 @@ public sealed record Session
     public bool Contains(string query)
     {
         bool Found(string value) => value.Contains(query, StringComparison.OrdinalIgnoreCase);
-        return Found(Title) || Found(Category) || Found(Note) || Items.Any(item => Found(item.Target));
+        return Found(Title) || Found(Category) || Found(Note) || Items.Any(item => Found(item.Target) || (item.DisplayName != null && Found(item.DisplayName)));
     }
 }
