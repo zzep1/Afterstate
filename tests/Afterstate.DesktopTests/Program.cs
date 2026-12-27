@@ -174,6 +174,18 @@ internal static class Program
             view.Query.Text = "Место 119";
             Render(view, null, "filtered");
             Assert(view.Cards.Items.Count == 1, "Search covers offscreen rows");
+            for (int i = 120; i < 500; i++)
+                store.Save(study with { Id = Guid.NewGuid(), Title = $"Место {i}" });
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            view = new MainWindow(store, FakeOpen);
+            Render(view, null, "stress-library");
+            long firstRender = timer.ElapsedMilliseconds;
+            Assert(view.Cards.Items.Count == 167, "500 sessions fit in virtualized rows");
+            timer.Restart();
+            view.Query.Text = "Место 499";
+            Render(view, null, "stress-filter");
+            Assert(view.Cards.Items.Count == 1 && view.NoMatches.Visibility != Visibility.Visible, "Search 500 sessions");
+            Console.WriteLine($"500 sessions: load and layout {firstRender} ms, search and layout {timer.ElapsedMilliseconds} ms");
         }
         finally { temp.Delete(true); }
     }
@@ -202,6 +214,14 @@ internal static class Program
 
         await editor.OpenProgramsAsync(false);
         Assert(reads == 0 && editor.Programs.Items.Count == 2, "Opening running apps defers Start catalog");
+        editor.ShowLink();
+        editor.Address.Text = "invalid";
+        await editor.OpenProgramsAsync(false);
+        editor.Save();
+        Assert(editor.Picker.Visibility == Visibility.Collapsed && editor.Error.Visibility == Visibility.Visible &&
+            editor.Composition.Visibility == Visibility.Visible && editor.LinkBar.Visibility == Visibility.Visible,
+            "An invalid link is visible for correction after leaving the picker");
+        editor.Address.Clear();
         await editor.OpenProgramsAsync(true);
         Render(view, output, "installed");
         Render(view, output, "installed-small", 810, 560);

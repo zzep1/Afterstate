@@ -334,7 +334,11 @@ public partial class SessionEditor : UserControl
     internal void Save()
     {
         if (_replacing != null) return;
-        if (!string.IsNullOrWhiteSpace(Address.Text) && !AddLink()) return;
+        if (!string.IsNullOrWhiteSpace(Address.Text))
+        {
+            if (Picker.Visibility == Visibility.Visible) EndPicker();
+            if (!AddLink()) return;
+        }
         var draft = _original with
         {
             Title = TitleField.Text.Trim(),

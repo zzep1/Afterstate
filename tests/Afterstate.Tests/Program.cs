@@ -146,20 +146,20 @@ try
         Assert(PackagePath.Family(@"C:\Tools\Editor.exe") == null);
         var unrelated = packaged with { Target = "Example.Desktop_1234567890xyz!Main" };
         Assert(PackagePath.Resolve(family!, [unrelated, packaged]) == packaged);
-        var result = SessionRunner.Run(session with { Items = [legacy] }, item =>
-            Assert(PackagePath.Resolve(PackagePath.Family(item.Target)!, [packaged]) == packaged));
-        Assert(result.Single().Success);
+        var opened = new List<SessionItem>();
+        int reads = 0;
+        var result = SessionRunner.Run(session with { Items = [legacy, packaged, legacy] },
+            opened.Add, () => { reads++; return [packaged]; });
+        Assert(result.Single().Success && opened.Single() == packaged && reads == 1);
     });
     Check("Ambiguous and uninstalled packages require explicit replacement", (_, _) =>
     {
         int opened = 0;
         var report = SessionRunner.Run(session with { Items = [legacy, packaged, shortcut, link] }, item =>
         {
-            if (item == legacy) PackagePath.Resolve(PackagePath.Family(item.Target)!,
-                [packaged, packaged with { Target = packaged.Target + "2" }]);
             if (item == packaged) throw new System.Runtime.InteropServices.COMException("Not installed");
             opened++;
-        });
+        }, () => [packaged, packaged with { Target = packaged.Target + "2" }]);
         Assert(report[0].Error!.Contains("несколько") && !report[1].Success);
         Assert(report[2].Error!.Contains("Ярлык") && report[3].Success && opened == 1);
     });

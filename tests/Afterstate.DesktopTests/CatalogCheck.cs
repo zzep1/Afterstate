@@ -35,15 +35,15 @@ internal static class CatalogCheck
                     {
                         new SessionStore(temp.FullName).Save(session);
                         var saved = new SessionStore(temp.FullName).Load().Sessions.Single();
-                        var result = SessionRunner.Run(saved, Desktop.Open).Single();
+                        var result = SessionRunner.Run(saved, Desktop.Open, AppCatalog.Packages).Single();
                         if (!result.Success) throw new InvalidOperationException(result.Error);
                         Console.WriteLine("PASS  Saved ChatGPT registration activated by Windows");
-                        if (!SpinWait.SpinUntil(() => IsChatGptVisible(), TimeSpan.FromSeconds(15)))
+                        if (!SpinWait.SpinUntil(() => WindowPath() != null, TimeSpan.FromSeconds(15)))
                             throw new Exception("ChatGPT window not found");
                         var path = WindowPath()!;
                         if (PackagePath.Family(path) == null) throw new Exception("Expected a packaged process");
                         var original = new SessionItem(ItemKind.Application, path);
-                        var second = SessionRunner.Run(session with { Items = [original] }, Desktop.Open).Single();
+                        var second = SessionRunner.Run(session with { Items = [original] }, Desktop.Open, AppCatalog.Packages).Single();
                         if (!second.Success) throw new Exception(second.Error);
                         Console.WriteLine("PASS  Legacy path resolved and activated");
                         if (!Desktop.Applications().Any(i => i.Target == ChatGpt))
@@ -70,8 +70,6 @@ internal static class CatalogCheck
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
     }
-
-    private static bool IsChatGptVisible() => WindowPath() != null;
 
     private static string? WindowPath()
     {

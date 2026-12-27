@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using Afterstate.Core;
+using Microsoft.CSharp.RuntimeBinder;
 
 namespace Afterstate;
 
@@ -9,13 +10,20 @@ internal static class AppCatalog
     // Called on demand, on a worker thread. Never persist the user's whole catalog.
     public static SessionItem[] Installed()
     {
-        var entries = ReadShell(packagesOnly: false);
+        List<SessionItem> entries;
+        try { entries = ReadShell(packagesOnly: false); }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            // The menu's shortcut folders remain usable without the virtual shell folder.
+            entries = [];
+        }
         var known = entries.Select(item => item.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
         // AppsFolder may coalesce two different .lnk files pointing to the same executable.
         foreach (var path in StartMenuLinks())
         {
             if (known.Add(path)) entries.Add(new(ItemKind.Shortcut, path));
         }
+        if (entries.Count == 0) throw new InvalidOperationException("В меню «Пуск» нет доступных программ.");
         return entries.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
@@ -51,18 +59,22 @@ internal static class AppCatalog
                         app = new(ItemKind.Shortcut, path, (string?)entry.Name);
                     if (app != null && app.IsValid() && seen.Add(app.Target)) entries.Add(app);
                 }
-                catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException or RuntimeBinderException)
                 {
                     // A broken Start entry must not hide the rest of the catalog.
                 }
-                finally { Release(entry); }
+                finally { Release((object?)entry); }
             }
+        }
+        catch (Exception ex) when (ex is InvalidCastException or RuntimeBinderException)
+        {
+            throw new InvalidOperationException("Оболочка Windows не вернула список программ.", ex);
         }
         finally
         {
-            Release(items);
-            Release(folder);
-            Release(shell);
+            Release((object?)items);
+            Release((object?)folder);
+            Release((object)shell);
         }
         return entries;
     }

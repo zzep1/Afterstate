@@ -14,8 +14,6 @@ internal static class Desktop
 {
     public static void Open(SessionItem item)
     {
-        if (item.Kind == ItemKind.Application && PackagePath.Family(item.Target) is { } family)
-            item = PackagePath.Resolve(family, AppCatalog.Packages());
         if (item.Kind == ItemKind.PackagedApp)
         {
             PackagedApp.Activate(item.Target);
@@ -33,9 +31,50 @@ internal static class Desktop
     // Only top-level app windows. Do not retain window titles or command lines.
     public static SessionItem[] Applications()
     {
-        var seen = new HashSet<int> { Environment.ProcessId };
         var programs = new Dictionary<string, SessionItem>(StringComparer.OrdinalIgnoreCase);
         var packages = new Lazy<SessionItem[]>(AppCatalog.Packages);
+        foreach (var pid in VisibleProcesses())
+        {
+            using var process = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+            if (process.IsInvalid) continue;
+            var buffer = new StringBuilder(1024);
+            var length = buffer.Capacity;
+            var path = QueryFullProcessImageNameW(process, 0, buffer, ref length) ? buffer.ToString() : "";
+            if (Path.GetFileNameWithoutExtension(path) is "ApplicationFrameHost" or "ShellExperienceHost"
+                or "TextInputHost" or "StartMenuExperienceHost" or "SearchHost" or "LockApp" or "SystemSettings")
+                continue;
+
+            var id = PackagedApp.IdForProcess(process);
+            var family = PackagePath.Family(path);
+            if (id == null && family == null)
+            {
+                if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    programs.TryAdd(path, new(ItemKind.Application, path));
+                continue;
+            }
+
+            try
+            {
+                var app = id == null ? null : packages.Value.FirstOrDefault(entry =>
+                    entry.Target.Equals(id, StringComparison.OrdinalIgnoreCase));
+                if (app == null && family != null) app = PackagePath.Resolve(family, packages.Value);
+                if (app != null) programs.TryAdd(app.Target, app);
+            }
+            catch (Exception ex) when (ex is ExternalException or IOException or InvalidOperationException
+                or UnauthorizedAccessException)
+            {
+                // An unavailable or ambiguous package must not hide unrelated windows.
+            }
+        }
+
+        return programs.Values
+            .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    private static HashSet<int> VisibleProcesses()
+    {
+        // Keep native callbacks short. Query files and the shell only after enumeration.
+        var pids = new HashSet<int>();
         EnumWindows((window, _) =>
         {
             if (!IsWindowVisible(window) || GetWindowTextLengthW(window) == 0 ||
@@ -43,41 +82,32 @@ internal static class Desktop
                 (DwmGetWindowAttribute(window, 14 /* DWMWA_CLOAKED */, out var cloaked, 4) == 0 && cloaked != 0))
                 return true;
 
-            GetWindowThreadProcessId(window, out int pid);
-            if (pid <= 0 || !seen.Add(pid)) return true;
-            using var process = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
-            if (process.IsInvalid) return true;
-            var buffer = new StringBuilder(1024);
-            var length = buffer.Capacity;
-            var path = QueryFullProcessImageNameW(process, 0, buffer, ref length) ? buffer.ToString() : "";
-            if (Path.GetFileNameWithoutExtension(path) is "ApplicationFrameHost" or "ShellExperienceHost"
-                or "TextInputHost" or "StartMenuExperienceHost" or "SearchHost" or "LockApp" or "SystemSettings")
-                return true;
-
-            var id = PackagedApp.IdForProcess(process);
-            if (id != null || PackagePath.Family(path) != null)
+            var name = new StringBuilder(128);
+            GetClassNameW(window, name, name.Capacity);
+            if (name.ToString() == "ApplicationFrameWindow")
             {
-                try
+                // Older Store apps draw a child window inside ApplicationFrameHost.
+                EnumChildWindows(window, (child, state) =>
                 {
-                    var app = id == null ? null : packages.Value.FirstOrDefault(entry =>
-                        entry.Target.Equals(id, StringComparison.OrdinalIgnoreCase));
-                    if (app == null && PackagePath.Family(path) is { } family)
-                        app = PackagePath.Resolve(family, packages.Value);
-                    if (app != null) programs.TryAdd(app.Target, app);
-                }
-                catch (Exception ex) when (ex is ExternalException or IOException or InvalidOperationException
-                    or UnauthorizedAccessException)
-                {
-                    // A missing or ambiguous package can still be selected manually in Installed.
-                }
+                    GetClassNameW(child, name, name.Capacity);
+                    if (name.ToString() == "Windows.UI.Core.CoreWindow")
+                    {
+                        GetWindowThreadProcessId(child, out int childId);
+                        pids.Add(childId);
+                    }
+                    return true;
+                }, 0);
             }
-            else if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                programs.TryAdd(path, new(ItemKind.Application, path));
+            else
+            {
+                GetWindowThreadProcessId(window, out int pid);
+                pids.Add(pid);
+            }
             return true;
         }, 0);
-
-        return programs.Values
-            .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        pids.Remove(Environment.ProcessId);
+        pids.Remove(0);
+        return pids;
     }
 
     public static byte[] CapturePrimaryScreen()
@@ -136,6 +166,9 @@ internal static class Desktop
 
     private delegate bool WindowCallback(nint window, nint state);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetClassNameW(nint window, StringBuilder name, int capacity);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(nint parent, WindowCallback callback, nint state);
     [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, nint state);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32.dll")] private static extern int GetWindowTextLengthW(nint window);

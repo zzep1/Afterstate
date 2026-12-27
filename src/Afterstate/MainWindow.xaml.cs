@@ -143,7 +143,7 @@ public partial class MainWindow : Window
         Mouse.OverrideCursor = Cursors.Wait;
         try
         {
-            var results = await Task.Run(() => SessionRunner.Run(session, _open));
+            var results = await Task.Run(() => SessionRunner.Run(session, _open, AppCatalog.Packages));
             int success = results.Count(r => r.Success);
             var errors = results.Where(r => !r.Success).Select(r => $"{r.Item.Name} — {r.Error}").ToList();
             if (success > 0)
