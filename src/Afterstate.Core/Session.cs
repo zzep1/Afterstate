@@ -3,13 +3,30 @@ using System.Text.RegularExpressions;
 
 namespace Afterstate.Core;
 
-public enum ItemKind { Application, File, Folder, Link, PackagedApp, Shortcut }
+public enum ItemKind { Application, File, Folder, Link, PackagedApp, Shortcut, SteamGame }
 
 public sealed record SessionItem(ItemKind Kind, string Target,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? DisplayName = null)
 {
+    public const int MaxDelay = 60;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int DelaySeconds { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool FocusIfOpen { get; init; }
+
     [JsonIgnore]
-    public bool IsProgram => Kind is ItemKind.Application or ItemKind.PackagedApp or ItemKind.Shortcut;
+    public bool CanFocus => Kind is ItemKind.Application or ItemKind.PackagedApp;
+
+    [JsonIgnore]
+    public bool IsProgram => CanFocus || Kind is ItemKind.Shortcut or ItemKind.SteamGame;
+
+    public SessionItem ReplaceWith(SessionItem replacement) => replacement with
+    {
+        DelaySeconds = DelaySeconds,
+        FocusIfOpen = FocusIfOpen && replacement.CanFocus
+    };
 
     [JsonIgnore]
     public ItemKind IconKind => IsProgram ? ItemKind.Application : Kind;
@@ -20,12 +37,14 @@ public sealed record SessionItem(ItemKind Kind, string Target,
         ItemKind.Link => new Uri(Target).Host,
         ItemKind.Application or ItemKind.Shortcut => Path.GetFileNameWithoutExtension(Target),
         ItemKind.PackagedApp => Target,
+        ItemKind.SteamGame => $"Steam · {Target}",
         _ => Path.GetFileName(Path.TrimEndingDirectorySeparator(Target)) is { Length: > 0 } name ? name : Target
     };
 
     public static SessionItem FromPath(string path)
     {
         if (Directory.Exists(path)) return new(ItemKind.Folder, path);
+        if (InternetShortcut.IsShortcut(path)) return InternetShortcut.Read(path);
         var kind = Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".exe" => ItemKind.Application,
@@ -40,6 +59,9 @@ public sealed record SessionItem(ItemKind Kind, string Target,
     public static bool IsPackagedId(string? value) => value is { Length: <= 128 } &&
         Regex.IsMatch(value, @"\A[A-Za-z0-9.-]{3,50}_[A-Za-z0-9]{13}![A-Za-z0-9.-]{1,64}\z");
 
+    public static bool IsSteamId(string? value) => value is { Length: > 0 and <= 10 }
+        && value[0] != '0' && value.All(char.IsAsciiDigit) && uint.TryParse(value, out _);
+
     public static bool IsWebAddress(string? text) =>
         !string.IsNullOrWhiteSpace(text) && !text.Any(char.IsControl) &&
         Uri.TryCreate(text, UriKind.Absolute, out var address) &&
@@ -47,6 +69,8 @@ public sealed record SessionItem(ItemKind Kind, string Target,
 
     public bool IsValid()
     {
+        if (DelaySeconds is < 0 or > MaxDelay || (FocusIfOpen && !CanFocus)) return false;
+        if (Kind == ItemKind.SteamGame) return IsSteamId(Target);
         if (Kind == ItemKind.Link) return IsWebAddress(Target);
         if (Kind == ItemKind.PackagedApp) return IsPackagedId(Target);
         if (!Enum.IsDefined(Kind) || string.IsNullOrWhiteSpace(Target) ||

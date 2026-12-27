@@ -175,6 +175,75 @@ try
         Assert(seen.SequenceEqual(items) && report.Count(r => r.Success) == 9);
         Assert(report[4].Error!.Contains("Установленные"));
     });
+    Check("Launch options round-trip, defaults stay compatible with old items", (store, _) =>
+    {
+        var settings = app with { DelaySeconds = 60, FocusIfOpen = true };
+        var game = new SessionItem(ItemKind.SteamGame, "440", "Игра");
+        store.Save(session with { Items = [settings, game, file] });
+        var items = store.Load().Sessions.Single().Items;
+        Assert(items.SequenceEqual([settings, game, file]) && items.Last().DelaySeconds == 0);
+        Assert(settings.ReplaceWith(packaged) == (packaged with { DelaySeconds = 60, FocusIfOpen = true }));
+        Assert(settings.ReplaceWith(game) == (game with { DelaySeconds = 60 }));
+        foreach (var bad in new[] { file with { FocusIfOpen = true }, app with { DelaySeconds = -1 },
+            app with { DelaySeconds = 61 }, game with { FocusIfOpen = true } })
+            Reject(() => store.Save(session with { Items = [bad] }));
+    });
+    Check("Only positive canonical Steam IDs are dispatched", (_, _) =>
+    {
+        Assert(SessionItem.IsSteamId("4294967295") && !SessionItem.IsSteamId(null));
+        string[] ids = ["0", "012", " 12", "12\n", "１２", "-1", "4294967296", "440?args", "440 /run", "440"];
+        var calls = new List<string>();
+        var report = SessionRunner.Run(session with
+        {
+            Items = ids.Select(id => new SessionItem(ItemKind.SteamGame, id)).ToArray()
+        }, item => calls.Add(item.Target));
+        Assert(report.Count(r => r.Success) == 1 && calls.SequenceEqual(["440"]));
+    });
+    Check("Wait before each selected item, then focus or launch in order", (_, _) =>
+    {
+        var calls = new List<string>();
+        var runner = new SessionRunner(item => calls.Add("open " + item.Name))
+        {
+            Delay = (duration, _) => { calls.Add($"wait {duration.TotalSeconds}"); return Task.CompletedTask; },
+            TryFocus = item => { calls.Add("focus " + item.Name); return item.Kind == ItemKind.PackagedApp; },
+            ReadPackages = () => [packaged]
+        };
+        var results = runner.RunAsync([file with { DelaySeconds = 1 }, legacy with { FocusIfOpen = true },
+            app with { DelaySeconds = 3, FocusIfOpen = true }, app]).GetAwaiter().GetResult();
+        Assert(results.All(r => r.Success) && results[1].Item.Target == legacy.Target);
+        Assert(calls.SequenceEqual(["wait 1", "open " + file.Name, "focus " + packaged.Name,
+            "wait 3", "focus " + app.Name, "open " + app.Name, "open " + app.Name]));
+    });
+    Check("Retry cannot reactivate a successful legacy package via another identity", (_, _) =>
+    {
+        var opened = new List<SessionItem>();
+        var first = SessionRunner.Run(session with { Items = [legacy] }, opened.Add, () => [packaged]);
+        var retry = new SessionRunner(opened.Add)
+        {
+            PreviouslyOpened = [first.Single().Resolved],
+            ReadPackages = () => [packaged]
+        };
+        var results = retry.RunAsync([packaged, legacy, file]).GetAwaiter().GetResult();
+        Assert(results.Single().Item == file && opened.SequenceEqual([packaged, file]));
+    });
+    Check("A focus rejection stays an error without opening a duplicate", (_, _) =>
+    {
+        var calls = new List<SessionItem>();
+        var runner = new SessionRunner(calls.Add) { TryFocus = _ => throw new InvalidOperationException("Blocked") };
+        var results = runner.RunAsync([app with { FocusIfOpen = true }, file]).GetAwaiter().GetResult();
+        Assert(results.First().Error == "Blocked" && calls.SequenceEqual([file]));
+    });
+    Check("Stopping during a delay returns completed rows without starting the rest", (_, _) =>
+    {
+        using var stop = new CancellationTokenSource();
+        var calls = new List<SessionItem>();
+        var runner = new SessionRunner(calls.Add)
+        {
+            Delay = (_, token) => { stop.Cancel(); return Task.FromCanceled(token); }
+        };
+        var results = runner.RunAsync([file, app with { DelaySeconds = 5 }, link], stop.Token).GetAwaiter().GetResult();
+        Assert(results.Single().Success && calls.SequenceEqual([file]));
+    });
     Console.WriteLine($"{passed} passed");
 }
 finally { root.Delete(recursive: true); }

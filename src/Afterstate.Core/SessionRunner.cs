@@ -5,43 +5,58 @@ namespace Afterstate.Core;
 
 public sealed record OpenResult(SessionItem Item, string? Error)
 {
+    public SessionItem Resolved { get; init; } = Item;
     public bool Success => Error is null;
+    public bool CanRepair => Item.Kind != ItemKind.Link;
 }
 
-public static class SessionRunner
+public sealed class SessionRunner(Action<SessionItem> open)
 {
+    public IReadOnlyList<SessionItem> PreviouslyOpened { get; init; } = [];
+    public Func<SessionItem[]> ReadPackages { get; init; } = () => [];
+    public Func<SessionItem, bool> TryFocus { get; init; } = _ => false;
+    public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
+
     public static IReadOnlyList<OpenResult> Run(Session session, Action<SessionItem> open,
-        Func<SessionItem[]>? readPackages = null)
+        Func<SessionItem[]>? readPackages = null) =>
+        new SessionRunner(open) { ReadPackages = readPackages ?? (() => []) }
+            .RunAsync(session.Items).GetAwaiter().GetResult();
+
+    // Results refer to the original rows, including when a legacy WindowsApps path
+    // resolves to a package. Stopping never undoes requests already sent to Windows.
+    public async Task<IReadOnlyList<OpenResult>> RunAsync(IEnumerable<SessionItem> items,
+        CancellationToken stop = default, IProgress<SessionItem>? progress = null)
     {
         var results = new List<OpenResult>();
-        var packages = new Lazy<SessionItem[]>(() => readPackages?.Invoke() ?? []);
-        var activated = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        // Keep dispatch sequential, even when a session contains many applications.
-        foreach (var item in session.Items)
+        var packages = new Lazy<SessionItem[]>(ReadPackages);
+        // A repaired path or a legacy shortcut may now identify an app that
+        // succeeded in a previous attempt. Document and .lnk paths remain independent.
+        var activated = PreviouslyOpened.Where(UniqueApp)
+            .Select(item => item.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static bool UniqueApp(SessionItem item) => item.Kind is ItemKind.PackagedApp or ItemKind.SteamGame;
+        foreach (var item in items)
         {
+            if (stop.IsCancellationRequested) break;
             try
             {
                 if (!item.IsValid())
-                    throw new InvalidDataException("Некорректный адрес или путь.");
-                if (item.Kind == ItemKind.Folder && !Directory.Exists(item.Target))
-                    throw new DirectoryNotFoundException("Папка недоступна.");
-                if (item.Kind == ItemKind.Shortcut && !File.Exists(item.Target))
-                    throw new FileNotFoundException("Ярлык недоступен. Замените его в редакторе сессии.");
-                var resolved = item;
-                if (item.Kind == ItemKind.Application)
+                    throw new InvalidDataException("Проверьте адрес, путь и настройки запуска.");
+                progress?.Report(item);
+                if (item.DelaySeconds > 0)
+                    await Delay(TimeSpan.FromSeconds(item.DelaySeconds), stop).ConfigureAwait(false);
+                stop.ThrowIfCancellationRequested();
+                var resolved = Resolve(item, packages);
+                if (UniqueApp(resolved) && !activated.Add(resolved.Target)) continue;
+
+                stop.ThrowIfCancellationRequested();
+                if (!item.FocusIfOpen || !TryFocus(resolved))
                 {
-                    if (PackagePath.Family(item.Target) is { } family)
-                        resolved = PackagePath.Resolve(family, packages.Value);
-                    else if (!File.Exists(item.Target))
-                        throw new FileNotFoundException("Программа недоступна. Замените её в редакторе сессии.");
+                    stop.ThrowIfCancellationRequested();
+                    open(resolved);
                 }
-                if (item.Kind == ItemKind.File && !File.Exists(item.Target))
-                    throw new FileNotFoundException("Файл недоступен.");
-                // The old WindowsApps path and the Start entry may now be the same app.
-                if (resolved.Kind == ItemKind.PackagedApp && !activated.Add(resolved.Target)) continue;
-                open(resolved);
-                results.Add(new(item, null));
+                results.Add(new(item, null) { Resolved = resolved });
             }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { break; }
             catch (Exception ex) when (ex is IOException or ExternalException or InvalidDataException
                 or UnauthorizedAccessException or InvalidOperationException or ArgumentException or NotSupportedException)
             {
@@ -52,5 +67,27 @@ public static class SessionRunner
             }
         }
         return results;
+    }
+
+    private static SessionItem Resolve(SessionItem item, Lazy<SessionItem[]> packages)
+    {
+        if (item.Kind == ItemKind.Folder && !Directory.Exists(item.Target))
+            throw new DirectoryNotFoundException("Папка недоступна.");
+        if (item.Kind == ItemKind.Shortcut && !File.Exists(item.Target))
+            throw new FileNotFoundException("Ярлык недоступен.");
+        if (item.Kind == ItemKind.Application)
+        {
+            if (PackagePath.Family(item.Target) is { } family)
+                return PackagePath.Resolve(family, packages.Value);
+            if (!File.Exists(item.Target))
+                throw new FileNotFoundException("Программа недоступна.");
+        }
+        if (item.Kind == ItemKind.File)
+        {
+            if (!File.Exists(item.Target)) throw new FileNotFoundException("Файл недоступен.");
+            // Before 0.3 both web and Steam shortcuts were stored as plain files.
+            if (InternetShortcut.IsShortcut(item.Target)) return InternetShortcut.Read(item.Target);
+        }
+        return item;
     }
 }
