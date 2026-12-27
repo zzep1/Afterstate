@@ -73,7 +73,7 @@ dotnet run --project src/Afterstate -c Release
 Собрать один автономный файл с библиотеками .NET можно командой
 
 ```powershell
-dotnet publish src/Afterstate -c Release -r win-x64 --self-contained true -p:PublishProfile=Portable -o artifacts/portable
+undefined
 ```
 
 При первом запуске Windows-библиотеки извлекаются в локальный кэш. Для обновления достаточно закрыть Afterstate и заменить исполняемый файл.

@@ -17,6 +17,8 @@
 
 Исходный релиз содержит архив с пятью файлами и требует .NET Desktop Runtime. Кнопка GitHub Code → Download ZIP выдаёт исходники вместе с тестами. Рабочее дерево чистое, файлы сборки не отслеживаются. В локальном SDK установлен ранний выпуск 10.0.101. Для автономной сборки доступен пакет среды 10.0.16.
 
+Проверка Windows в запуске 52110569688 обнаружила ещё один файл. При воспроизведении из 5469d9d рядом с EXE оказался Afterstate.Core.pdb. Параметр DebugType из профиля основного проекта не распространяется на зависимость. Передача -p:DebugType=None в командной строке оставляет один EXE и в повторной сборке. Загруженный ранее файл собирался с этим флагом.
+
 ## Decision Log
 
 27 декабря 2026, Codex. Сохранить исходники и автотесты в Git. Разделить скачивание готового приложения и получение кода заметной ссылкой на releases/latest/download/Afterstate.exe. Оставить прежний ZIP доступным. Для автономной версии использовать штатную однофайловую публикацию .NET с компрессией и извлечением нативных библиотек в кэш Windows. Не включать обрезку кода WPF.
@@ -52,7 +54,7 @@
     dotnet build Afterstate.slnx -c Release
     dotnet run --project tests/Afterstate.Tests -c Release
     dotnet run --project tests/Afterstate.DesktopTests -c Release -- artifacts/previews-v0.3 --shell
-    dotnet publish src/Afterstate -c Release -r win-x64 --self-contained true -p:PublishProfile=Portable -o artifacts/portable-0.3.0
+    dotnet publish src/Afterstate -c Release -r win-x64 --self-contained true -p:PublishProfile=Portable -p:DebugType=None -o artifacts/portable-0.3.0
     Get-FileHash artifacts/portable-0.3.0/Afterstate.exe
     git status --short --branch
     git ls-remote origin refs/heads/main
@@ -81,3 +83,5 @@
 27 декабря 2026. Составлен план с отдельным этапом исправления скачивания до начала работы над функциями 0.3.
 
 27 декабря 2026. Зафиксирована проверка существующего релиза перед реализацией новых функций.
+
+27 декабря 2026. Добавлены причина сбоя проверки упаковки и воспроизводимая команда для всех зависимостей.
