@@ -99,9 +99,26 @@ internal static class HistoryChecks
                 Require(File.ReadAllBytes(store.RevisionPreviewPath(old.State)!).SequenceEqual(new byte[] { 1, 2, 3 }));
             var restored = store.Restore(first.Id, 2);
             Require(restored.Title == "Вторая" && File.ReadAllBytes(store.PreviewPath(restored)!).Length == 3);
+            Require(restored.Preview == saved.Preview && Images(dir).Length == 2);
             Require(File.ReadAllBytes(store.RevisionPreviewPath(other)!).Single() == 4);
             store.ClearHistory(first.Id);
             Require(Images(dir).Single() == store.PreviewPath(restored) && store.History(first.Id).Previous.Count == 0);
+        });
+
+        check("Changing back and forth reuses the same two images across restarts", (_, dir) =>
+        {
+            var store = new SessionStore(dir, previewBudget: 3);
+            var one = store.Save(first, [1, 2, 3]);
+            var two = store.Save(one with { Title = "Смена" }, [4, 5, 6]);
+            for (int i = 0; i < 8; i++)
+            {
+                store = new SessionStore(dir, previewBudget: 3);
+                var old = store.History(first.Id).Previous.First().Number;
+                var restored = store.Restore(first.Id, old);
+                Require(restored.Preview == (i % 2 == 0 ? one.Preview : two.Preview));
+                Require(Images(dir).Length == 2);
+                Require(store.History(first.Id).Previous.All(r => File.Exists(store.RevisionPreviewPath(r.State))));
+            }
         });
 
         check("Ten-version limit also prunes unreferenced previews", (store, dir) =>

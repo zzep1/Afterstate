@@ -67,10 +67,13 @@
                                        TextWrapping="Wrap" Margin="0,7,0,0"/>
                             <Grid x:Name="PreviewArea" Height="98" Visibility="Collapsed" Margin="0,10,0,0">
                                 <Border x:Name="Picture" CornerRadius="7"/>
-                                <Button Tag="{StaticResource Cross}" ToolTip="Убрать снимок" Style="{StaticResource Plain}"
+                                <Button x:Name="RemovePicture" Tag="{StaticResource Cross}" ToolTip="Убрать снимок" Style="{StaticResource Plain}"
                                         Background="{StaticResource Panel}" VerticalAlignment="Top" HorizontalAlignment="Right"
                                         Margin="5" Click="RemovePictureClick"/>
                             </Grid>
+                            <TextBlock x:Name="ArchivedCoverHint" Style="{StaticResource Subtle}" Visibility="Collapsed"
+                                       Text="Предыдущий снимок останется в истории сессии. Историю можно очистить."
+                                       TextWrapping="Wrap" Margin="0,8,0,0"/>
                         </StackPanel>
                     </Grid>
                 </Border>

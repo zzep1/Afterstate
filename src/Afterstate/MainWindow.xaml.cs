@@ -17,7 +17,7 @@ public partial class MainWindow : Window
     private int _columns;
     private LaunchPanel? Settings => EditorSlot.Content as LaunchPanel;
     private Action? _confirm;
-    internal Func<SessionItem[]> OpenPrograms { get; set; } = Desktop.Applications;
+    internal Func<(SessionItem[] Running, SessionItem[] Packages)> OpenPrograms { get; set; } = Desktop.ScanApplications;
     private QuickSavePanel? Quick => EditorSlot.Content as QuickSavePanel;
     private SessionEditor? Editor => EditorSlot.Content as SessionEditor;
 
@@ -212,6 +212,7 @@ public partial class MainWindow : Window
     private void InfoClick(object sender, RoutedEventArgs e) =>
         Dialog("Локальная библиотека", "Записи и снимки находятся в папке\n" + App.DataPath +
             "\n\nAfterstate хранит пути и веб-адреса. Содержимое файлов, вкладки браузера и несохранённые изменения не копируются." +
+            "\n\nПредыдущие составы, заметки и обложки хранятся в истории. Открыть или очистить её можно по значку часов на карточке." +
             $"\n\n{Options.Shortcut}    Быстрое сохранение\nCtrl + N    Новая сессия\nCtrl + F    Поиск\nCtrl + S    Сохранить\nEsc           Назад");
 
     private void OnKey(object sender, KeyEventArgs e)

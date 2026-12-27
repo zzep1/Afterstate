@@ -70,9 +70,15 @@ public sealed partial class SessionStore
         // A preview can be evicted independently of the archived JSON. Restore
         // the composition in that case, never borrow another version's image.
         var path = RevisionPreviewPath(previous);
-        byte[]? image = path != null && new FileInfo(path).Length <= _previewBudget
-            ? File.ReadAllBytes(path) : null;
-        return Save(restored with { Preview = null }, image);
+        if (path == null) return Save(restored with { Preview = null });
+        var active = PreviewPath(previous)!;
+        if (active == path) return Save(restored);
+
+        // Reuse the image identity so switching between the same versions does
+        // not create a new copy for every restore. Leave the archive until commit.
+        File.Copy(path, active);
+        try { return Save(restored); }
+        catch { TryRemove(active); throw; }
     }
 
     private void CommitRevision(string temp, string path, Session previous, Session next)
@@ -89,12 +95,9 @@ public sealed partial class SessionStore
             {
                 Directory.CreateDirectory(Images);
                 var archive = Path.Combine(Images, Path.GetFileName(source));
-                if (!File.Exists(archive))
-                {
-                    File.Copy(source, archive);
-                    stagedImage = archive;
-                    File.SetLastWriteTimeUtc(archive, DateTime.UtcNow);
-                }
+                stagedImage = archive;
+                File.Copy(source, archive, overwrite: true);
+                File.SetLastWriteTimeUtc(archive, DateTime.UtcNow);
             }
             // The previous JSON becomes the backup of the same replacement.
             File.Replace(temp, path, RevisionFile(previous.Id, number));
@@ -121,7 +124,12 @@ public sealed partial class SessionStore
 
     private void TidyHistory(Session previous, Session current)
     {
-        if (previous.Preview != current.Preview && PreviewPath(previous) is { } old) TryRemove(old);
+        if (previous.Preview != current.Preview)
+        {
+            if (PreviewPath(previous) is { } old) TryRemove(old);
+            if (PreviewPath(current) is { } active && File.Exists(active))
+                TryRemove(Path.Combine(Images, Path.GetFileName(active)));
+        }
         // Keep cleanup separate from the commit. A locked old file must never
         // trigger removal of the new cover or make a successful write look lost.
         try

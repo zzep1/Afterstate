@@ -80,6 +80,15 @@ internal static class HistoryCheck
                 restored.Current.State.Note == second.Note && restored.Previous.First().State.SameContent(latest) &&
                 File.ReadAllBytes(store.PreviewPath(restored.Current.State)!).SequenceEqual(buffer.ToArray()),
                 "Confirmed restore keeps the latest in history and recovers the archived cover");
+            var other = new MainWindow(store, opened.Add);
+            var editor = other.StartEdit(restored.Current.State);
+            Click(editor.RemovePicture);
+            Assert(editor.ArchivedCoverHint.Visibility == Visibility.Visible && editor.Changed,
+                "Removing a cover explains that previous versions can still contain the image");
+            editor.Back();
+            Click(other.Confirm);
+            Assert(store.History(first.Id).Current.Number == 5 && File.Exists(store.PreviewPath(restored.Current.State)),
+                "Discarding a cover removal keeps the image and does not add a revision");
             page.Versions.SelectedIndex = 1;
             Click(page.RestoreButton);
             Click(view.Confirm);
@@ -93,10 +102,19 @@ internal static class HistoryCheck
             Assert(page.Versions.Items.Count == 1 && !page.ClearButton.IsEnabled && store.Load().Sessions.Single().SameContent(latest),
                 "Clear removes only the archive after confirmation");
 
-            view.OpenPrograms = () => [app];
+            view.OpenPrograms = () => ([app], []);
             Click(page.RefreshButton);
             Assert(view.EditorSlot.Content is QuickSavePanel quick && quick.Target?.Id == latest.Id,
                 "Update from the timeline targets the chosen session");
+
+            var damaged = store.Save(latest with { Note = "Последняя проверка" });
+            editor = other.StartEdit(damaged);
+            File.WriteAllText(fileName, "{");
+            Click(editor.DeleteButton);
+            Click(other.Confirm);
+            Assert(editor.Error.Visibility == Visibility.Visible && File.ReadAllText(fileName) == "{" &&
+                Directory.EnumerateFiles(Path.Combine(temp.FullName, "History", first.Id.ToString("N")), "*.json").Any(),
+                "If the current record becomes unreadable during editing, delete keeps it and its archive");
         }
         finally { temp.Delete(true); }
     }

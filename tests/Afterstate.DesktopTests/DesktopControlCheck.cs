@@ -22,7 +22,7 @@ internal static class DesktopControlCheck
             OpenPrograms = () =>
             {
                 Interlocked.Increment(ref scans);
-                return [new(ItemKind.Application, @"C:\Demo\Editor.exe")];
+                return ([new(ItemKind.Application, @"C:\Demo\Editor.exe")], []);
             }
         };
         bool closed = false;
@@ -81,16 +81,26 @@ internal static class DesktopControlCheck
             SendMessageW(hwnd, 0x0312, 1, parameter);
             await Until(() => view.IsVisible && view.EditorSlot.Content is QuickSavePanel { Rows.Count: 1 });
             Assert(scans == 2 && store.Load().Sessions.Count == 0, "WM_HOTKEY brings back the hidden window for review without saving");
-            ((QuickSavePanel)view.EditorSlot.Content).Back();
+            var quick = (QuickSavePanel)view.EditorSlot.Content;
+            quick.Note.Text = "Не потерять";
+            quick.Rows[0].Selected = false;
+            view.Close();
+            view.RequestQuickSave();
+            await Until(() => quick.ScanButton.IsEnabled && scans == 3);
+            Assert(quick.Note.Text == "Не потерять" && !quick.Rows[0].Selected && view.IsVisible,
+                "Reopening quick save from tray refreshes the scan but keeps the note and explicit choices");
+            quick.Back();
+            Click(view.Confirm);
             var draft = view.StartEdit();
             draft.TitleField.Text = "Черновик";
             view.Close();
             view.RequestQuickSave();
-            Assert(view.IsVisible && view.EditorSlot.Content == draft && draft.Changed && scans == 2,
+            Assert(view.IsVisible && view.EditorSlot.Content == draft && draft.Changed && scans == 3,
                 "Tray quick save cannot replace a hidden unsaved draft");
             Click(view.Confirm);
+            view.Close();
             view.ExitApplication();
-            Assert(!closed && view.Cancel.Visibility == Visibility.Visible, "Explicit tray exit checks for unsaved changes");
+            Assert(view.IsVisible && !closed && view.Cancel.Visibility == Visibility.Visible, "Explicit tray exit checks for unsaved changes");
             Click(view.Cancel);
             draft.Back();
             Click(view.Confirm);

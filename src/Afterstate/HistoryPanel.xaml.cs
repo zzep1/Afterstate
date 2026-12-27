@@ -10,6 +10,7 @@ public partial class HistoryPanel : UserControl
     private readonly MainWindow _owner;
     private readonly SessionStore _store;
     private readonly Guid _id;
+    internal Session Current => ((HistoryRow)Versions.Items[0]).Revision.State;
     private HistoryRow Selected => (HistoryRow)Versions.SelectedItem;
 
     internal HistoryPanel(MainWindow owner, SessionStore store, Guid id)

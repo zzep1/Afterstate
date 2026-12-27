@@ -87,8 +87,10 @@ public partial class MainWindow
     {
         if (_closed || Editor is { Capturing: true }) return;
         ShowFromTray();
-        if (_running != null || Overlay.Visibility == Visibility.Visible || Quick != null) return;
-        if (EditorSlot.Content is null or HistoryPanel) _ = QuickSaveAsync();
+        if (_running != null || Overlay.Visibility == Visibility.Visible) return;
+        if (Quick is { } quick) _ = quick.ScanAsync();
+        else if (EditorSlot.Content is HistoryPanel history) _ = QuickSaveAsync(history.Current);
+        else if (EditorSlot.Content == null) _ = QuickSaveAsync();
         else if (EditorSlot.Content is not PreferencesPanel)
             Dialog("Закончите редактирование", "Сохраните изменения или вернитесь к библиотеке, затем откройте быстрое сохранение.");
     }
@@ -105,7 +107,7 @@ public partial class MainWindow
 
     internal void ExitApplication()
     {
-        if (_closed) return;
+        if (_closed || Editor is { Capturing: true }) return;
         // WPF disallows Show during OnClosing. Reveal the draft before starting the close.
         if (HasUnsavedChanges) ShowFromTray();
         _exiting = true;

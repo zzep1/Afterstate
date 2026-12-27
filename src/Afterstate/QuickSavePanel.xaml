@@ -58,10 +58,10 @@
             <Border Grid.Column="2" Style="{StaticResource Box}" Padding="19,16,14,10">
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Margin="0,0,5,6">
-                        <TextBox x:Name="NewTitle" Tag="Название новой сессии" FontSize="16" FontWeight="SemiBold"
+                        <TextBox x:Name="NewTitle" MaxLength="120" Tag="Название новой сессии" FontSize="16" FontWeight="SemiBold"
                                  AutomationProperties.Name="Название новой сессии"/>
                         <TextBlock x:Name="TargetTitle" Style="{StaticResource Section}" TextTrimming="CharacterEllipsis"/>
-                        <TextBox x:Name="Note" Tag="Заметка, если нужна" Margin="0,9,0,0" MinHeight="36" MaxHeight="64"
+                        <TextBox x:Name="Note" MaxLength="10000" Tag="Заметка, если нужна" Margin="0,9,0,0" MinHeight="36" MaxHeight="64"
                                  TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
                                  AutomationProperties.Name="Заметка"/>
                         <DockPanel Margin="0,9,0,0">

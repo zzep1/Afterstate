@@ -19,7 +19,7 @@ internal static class QuickSaveCheck
             var link = new SessionItem(ItemKind.Link, "https://example.org/study");
             var file = new SessionItem(ItemKind.File, @"C:\Учёба\План.docx");
             var opened = new List<SessionItem>();
-            var view = new MainWindow(store, opened.Add) { OpenPrograms = () => [second, app, second] };
+            var view = new MainWindow(store, opened.Add) { OpenPrograms = () => ([second, app, second], []) };
             await view.QuickSaveAsync();
             var panel = (QuickSavePanel)view.EditorSlot.Content!;
             Assert(panel.Rows.Count == 2 && panel.Target == null && !panel.Changed && panel.SaveButton.IsEnabled,
@@ -47,7 +47,7 @@ internal static class QuickSaveCheck
             }, [12]);
             store.Save(created with { Id = Guid.NewGuid(), Title = "Домашняя студия", Modified = DateTimeOffset.UtcNow.AddDays(-1) });
             store.Save(created with { Id = Guid.NewGuid(), Title = "Личные заметки", Modified = DateTimeOffset.UtcNow.AddDays(-2) });
-            view = new MainWindow(store, opened.Add) { OpenPrograms = () => [added, manual, second] };
+            view = new MainWindow(store, opened.Add) { OpenPrograms = () => ([added, manual, second], []) };
             await view.QuickSaveAsync();
             panel = (QuickSavePanel)view.EditorSlot.Content!;
             panel.NewTitle.Text = "Черновик";
@@ -95,15 +95,30 @@ internal static class QuickSaveCheck
             panel.Save();
             Assert(!panel.SaveButton.IsEnabled && panel.Error.Visibility == Visibility.Visible &&
                 store.History(pinned.Id).Current.State.SameContent(updated), "An unavailable desktop cannot silently erase captured programs");
-            view.OpenPrograms = () => [second, added];
+            view.OpenPrograms = () => ([second, added], []);
             await panel.ScanAsync();
             int historyCount = store.History(pinned.Id).Previous.Count;
             panel.Save();
             Assert(store.History(pinned.Id).Previous.Count == historyCount && view.EditorSlot.Content == null,
                 "Retrying program discovery and saving an unchanged target adds no extra history");
 
+            var legacy = new SessionItem(ItemKind.Application,
+                @"C:\Program Files\WindowsApps\Example.Desktop_1.2.3.4_x64__1234567890abc\Launcher.exe");
+            var oldSession = store.Save(new Session { Title = "Сессия 0.1", Items = [legacy] });
+            view = new MainWindow(store, opened.Add) { OpenPrograms = () => ([second], [second]) };
+            await view.QuickSaveAsync(oldSession);
+            panel = (QuickSavePanel)view.EditorSlot.Content!;
+            Assert(panel.Rows.Count == 0 && panel.Manual.Items.Count == 1,
+                "A resolved legacy WindowsApps path prevents adding the same packaged program twice");
+            var sibling = second with { Target = "Example.Desktop_1234567890abc!Tools" };
+            view.OpenPrograms = () => ([second], [second, sibling]);
+            await panel.ScanAsync();
+            Assert(panel.Rows.Single().Item == second && panel.Manual.Items.Count == 1,
+                "An ambiguous old WindowsApps path does not hide another application in its package");
+            panel.Back();
+
             using var release = new ManualResetEventSlim();
-            view.OpenPrograms = () => { release.Wait(TimeSpan.FromSeconds(4)); return [second]; };
+            view.OpenPrograms = () => { release.Wait(TimeSpan.FromSeconds(4)); return ([second], []); };
             var slow = view.QuickSaveAsync();
             panel = (QuickSavePanel)view.EditorSlot.Content!;
             panel.Back();

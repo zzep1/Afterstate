@@ -34,13 +34,18 @@ internal static class Desktop
         ? "steam://rungameid/" + id
         : throw new InvalidDataException("Проверьте идентификатор игры Steam.");
 
-    public static SessionItem[] Applications() => RunningWindows()
-        .Select(entry => entry.App)
-        .DistinctBy(app => app.Target, StringComparer.OrdinalIgnoreCase)
-        .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    public static SessionItem[] Applications() => QuickSave.Candidates(ScanApplications().Running);
+
+    internal static (SessionItem[] Running, SessionItem[] Packages) ScanApplications()
+    {
+        var packages = new Lazy<SessionItem[]>(AppCatalog.Packages);
+        var running = RunningWindows(packages).Select(entry => entry.App).ToArray();
+        // Reuse this scan's catalog for old WindowsApps paths without another shell query.
+        return (running, packages.IsValueCreated ? packages.Value : []);
+    }
 
     internal static bool TryFocus(SessionItem item) =>
-        TryFocus(item, RunningWindows(item), window => window.Activate());
+        TryFocus(item, RunningWindows(new(AppCatalog.Packages), item), window => window.Activate());
 
     internal static bool TryFocus(SessionItem item, IEnumerable<(WindowInfo Window, SessionItem App)> windows,
         Func<WindowInfo, bool> activate)
@@ -58,10 +63,10 @@ internal static class Desktop
     }
 
     // Only retain process identities during one scan. Do not retain titles or command lines.
-    private static IEnumerable<(WindowInfo Window, SessionItem App)> RunningWindows(SessionItem? target = null)
+    private static IEnumerable<(WindowInfo Window, SessionItem App)> RunningWindows(
+        Lazy<SessionItem[]> packages, SessionItem? target = null)
     {
         var programs = new Dictionary<int, SessionItem?>();
-        var packages = new Lazy<SessionItem[]>(AppCatalog.Packages);
         foreach (var window in WindowInfo.Visible())
         {
             if (!programs.TryGetValue(window.ProcessId, out var app))

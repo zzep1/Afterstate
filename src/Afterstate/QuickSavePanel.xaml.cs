@@ -15,13 +15,13 @@ public partial class QuickSavePanel : UserControl
     private readonly string _suggested = $"Сессия {DateTime.Now:dd.MM.yyyy HH:mm}";
     private readonly Dictionary<Guid, Draft> _drafts = [];
     private SessionItem[]? _running;
+    private SessionItem[] _packages = [];
     private Draft _draft = new("");
     private bool _changing;
 
     internal Session? Target { get; private set; }
     internal IReadOnlyList<QuickChoice> Rows { get; private set; } = [];
-    internal bool Changed => NewTitle.Text != _suggested || Note.Text != (Target?.Note ?? "") ||
-        _drafts.Values.Any(d => d.Changed);
+    internal bool Changed => NewTitle.Text != _suggested || _drafts.Values.Any(d => d.Changed);
 
     private sealed class Draft(string note)
     {
@@ -39,9 +39,15 @@ public partial class QuickSavePanel : UserControl
         InitializeComponent();
         NewTitle.Text = _suggested;
         NewTitle.TextChanged += (_, _) => { if (_running != null) Error.Visibility = Visibility.Collapsed; };
+        Note.TextChanged += (_, _) => _draft.Note = Note.Text;
         FilterTargets();
         if (target == null) Choose(null);
-        else Destinations.SelectedItem = library.First(s => s.Id == target.Id);
+        else if (library.FirstOrDefault(s => s.Id == target.Id) is { } item)
+        {
+            Destinations.SelectedItem = item;
+            Destinations.ScrollIntoView(item);
+        }
+        else Choose(target);
     }
 
     internal async Task ScanAsync()
@@ -53,7 +59,9 @@ public partial class QuickSavePanel : UserControl
         Display();
         try
         {
-            _running = await Task.Run(() => QuickSave.Candidates(_owner.OpenPrograms()));
+            var scan = await Task.Run(_owner.OpenPrograms);
+            _running = QuickSave.Candidates(scan.Running);
+            _packages = scan.Packages;
         }
         catch (Exception ex) when (ex is IOException or ExternalException or InvalidOperationException or
             UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Security.SecurityException)
@@ -63,7 +71,7 @@ public partial class QuickSavePanel : UserControl
         finally
         {
             ScanButton.IsEnabled = true;
-            Display();
+            if (_owner.EditorSlot.Content == this) Display();
         }
     }
 
@@ -74,7 +82,8 @@ public partial class QuickSavePanel : UserControl
     private void FilterTargets()
     {
         if (Destinations == null) return;
-        var entries = _library.Where(item => item.Contains(Filter.Text.Trim())).ToArray();
+        var query = Filter.Text.Trim();
+        var entries = query.Length == 0 ? _library : _library.Where(item => item.Contains(query)).ToArray();
         Destinations.ItemsSource = entries;
         if (Target != null && entries.Contains(Target)) Destinations.SelectedItem = Target;
         NoResults.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -96,7 +105,6 @@ public partial class QuickSavePanel : UserControl
 
     private void Choose(Session? target)
     {
-        _draft.Note = Note.Text;
         Target = target;
         var id = target?.Id ?? Guid.Empty;
         if (!_drafts.TryGetValue(id, out var draft))
@@ -115,6 +123,23 @@ public partial class QuickSavePanel : UserControl
         Display();
     }
 
+    private IEnumerable<string> LegacyTargets(SessionItem[] manual)
+    {
+        if (_packages.Length == 0) yield break;
+        foreach (var item in manual)
+        {
+            if (item.Kind != ItemKind.Application || PackagePath.Family(item.Target) is not { } family) continue;
+            SessionItem resolved;
+            try { resolved = PackagePath.Resolve(family, _packages); }
+            catch (Exception ex) when (ex is FileNotFoundException or InvalidOperationException)
+            {
+                // Missing or ambiguous packages do not establish an identity.
+                continue;
+            }
+            yield return resolved.Target;
+        }
+    }
+
     private void Display()
     {
         var items = Target?.Items ?? [];
@@ -127,10 +152,11 @@ public partial class QuickSavePanel : UserControl
         if (_running != null)
         {
             var known = items.ToLookup(i => i.Target, StringComparer.OrdinalIgnoreCase);
+            var legacy = LegacyTargets(manual).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var window in _running)
             {
                 var old = known[window.Target].FirstOrDefault();
-                if (old is { FromQuickSave: false }) continue;
+                if (old is { FromQuickSave: false } || (old == null && legacy.Contains(window.Target))) continue;
                 rows.Add(NewRow(old ?? window, true, old == null && Target != null ? "Новая" : ""));
             }
             var open = _running.Select(app => app.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);

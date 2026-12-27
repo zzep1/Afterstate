@@ -345,6 +345,7 @@ public partial class SessionEditor : UserControl
             using var stream = new MemoryStream(bytes);
             DisplayImage(Desktop.Decode(stream));
             _capture = bytes;
+            if (_original.Preview != null) ArchivedCoverHint.Visibility = Visibility.Visible;
         }
         catch (Exception ex) when (ex is ExternalException or InvalidOperationException or ArgumentException)
         {
@@ -372,6 +373,7 @@ public partial class SessionEditor : UserControl
         _capture = null;
         _preview = null;
         DisplayImage(null);
+        if (_original.Preview != null) ArchivedCoverHint.Visibility = Visibility.Visible;
     }
 
     internal void Back()
@@ -428,7 +430,7 @@ public partial class SessionEditor : UserControl
                     _store.Delete(_original);
                     _owner.FinishEdit(true);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
                 {
                     Fail($"Не удалось удалить сессию. {ex.Message}");
                 }
