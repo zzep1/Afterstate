@@ -78,6 +78,16 @@ public partial class SessionEditor : UserControl
         Refresh();
     }
 
+    private void PinClick(object sender, RoutedEventArgs e) => Pin(((Entry)((Button)sender).DataContext).Item);
+
+    internal void Pin(SessionItem item)
+    {
+        int index = _items.IndexOf(item);
+        if (index < 0 || !item.FromQuickSave) return;
+        _items[index] = item with { FromQuickSave = false };
+        Refresh();
+    }
+
     private void RemoveClick(object sender, RoutedEventArgs e)
     {
         _items.Remove(((Entry)((Button)sender).DataContext).Item);
@@ -407,7 +417,7 @@ public partial class SessionEditor : UserControl
     }
 
     private void DeleteClick(object sender, RoutedEventArgs e) =>
-        _owner.Dialog("Удалить сессию?", $"«{_original.Title}» и её превью будут удалены. Исходные файлы и программы останутся на компьютере.",
+        _owner.Dialog("Удалить сессию?", $"«{_original.Title}» и вся её история с превью будут удалены. Исходные файлы и программы останутся на компьютере.",
             "Удалить", () =>
             {
                 try

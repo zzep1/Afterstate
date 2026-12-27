@@ -3,6 +3,7 @@
     <SolidColorBrush x:Key="Ground" Color="#09090B"/>
     <SolidColorBrush x:Key="Panel" Color="#111114"/>
     <SolidColorBrush x:Key="Surface" Color="#1C1C21"/>
+    <SolidColorBrush x:Key="SelectedBackground" Color="#1B2C32"/>
     <SolidColorBrush x:Key="Line" Color="#29292E"/>
     <SolidColorBrush x:Key="Ink" Color="#F4F4F5"/>
     <SolidColorBrush x:Key="Quiet" Color="#A0A1AC"/>
@@ -33,6 +34,97 @@
     <Geometry x:Key="Minimize">M4.5 10H15.5</Geometry>
     <Geometry x:Key="Maximize">M5 5H15V15H5Z</Geometry>
     <Geometry x:Key="Restore">M5 7H13V15H5Z M7 7V5H15V13H13</Geometry>
+
+    <Geometry x:Key="Quick">M11.5 2L3.5 11H9L8 18L16.5 8H11Z</Geometry>
+    <Geometry x:Key="Refresh">M16.5 7A7 7 0 1 0 16.8 12 M16.5 3V7.5H12</Geometry>
+    <Geometry x:Key="History">M3 9A7 7 0 1 1 4.5 14.5 M2 5V9.5H6.5 M10 6V10L13 12</Geometry>
+    <Geometry x:Key="Pin">M12 2L18 8L15 9L12 12L11 16L4 9L8 8L11 5Z M7.5 12.5L2 18</Geometry>
+    <Geometry x:Key="Keyboard">M2 4H18Q19 4 19 5V15Q19 16 18 16H2Q1 16 1 15V5Q1 4 2 4Z M4 7H4.4 M8 7H8.4 M12 7H12.4 M16 7H16.3 M4 10H4.4 M8 10H8.4 M12 10H12.4 M16 10H16.3 M7 13H13</Geometry>
+
+    <Style TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="MinHeight" Value="34"/>
+        <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <Grid Background="Transparent">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="18"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="Square" Height="18" CornerRadius="5" Background="{StaticResource Surface}"
+                                BorderBrush="#60616B" BorderThickness="1" VerticalAlignment="Center">
+                            <Path x:Name="Tick" Visibility="Collapsed" Data="M3 8L6.5 11.5L13 4.5"
+                                  Stroke="#07161B" StrokeThickness="1.8" StrokeLineJoin="Round"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Border>
+                        <ContentPresenter Grid.Column="1" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Square" Property="Background" Value="{StaticResource Nord}"/>
+                            <Setter TargetName="Square" Property="BorderBrush" Value="{StaticResource Nord}"/>
+                            <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Square" Property="BorderBrush" Value="{StaticResource Ink}"/>
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="Square" Property="BorderBrush" Value="White"/>
+                            <Setter TargetName="Square" Property="BorderThickness" Value="2"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SideList" TargetType="ListBox">
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+        <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+        <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Auto"/>
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+        <Setter Property="ItemContainerStyle">
+            <Setter.Value>
+                <Style TargetType="ListBoxItem">
+                    <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+                    <Setter Property="Cursor" Value="Hand"/>
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ListBoxItem">
+                                <Border x:Name="Item" Margin="0,1,3,2" Padding="11,9" CornerRadius="7"
+                                        BorderBrush="Transparent" Background="Transparent" BorderThickness="1">
+                                    <ContentPresenter/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Item" Property="Background" Value="{StaticResource Surface}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter TargetName="Item" Property="Background" Value="{StaticResource SelectedBackground}"/>
+                                        <Setter TargetName="Item" Property="BorderBrush" Value="#3D616A"/>
+                                        <Setter Property="Foreground" Value="{StaticResource Nord}"/>
+                                    </Trigger>
+                                    <Trigger Property="IsKeyboardFocused" Value="True">
+                                        <Setter TargetName="Item" Property="BorderBrush" Value="{StaticResource Nord}"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+            </Setter.Value>
+        </Setter>
+    </Style>
 
     <Style x:Key="Icon" TargetType="Path">
         <Setter Property="Stroke" Value="{StaticResource Quiet}"/>

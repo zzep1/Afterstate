@@ -17,6 +17,8 @@ public partial class MainWindow : Window
     private int _columns;
     private LaunchPanel? Settings => EditorSlot.Content as LaunchPanel;
     private Action? _confirm;
+    internal Func<SessionItem[]> OpenPrograms { get; set; } = Desktop.Applications;
+    private QuickSavePanel? Quick => EditorSlot.Content as QuickSavePanel;
     private SessionEditor? Editor => EditorSlot.Content as SessionEditor;
 
     internal MainWindow(SessionStore store, Action<SessionItem> open)
@@ -30,7 +32,7 @@ public partial class MainWindow : Window
         Reload();
     }
 
-    private void Reload()
+    internal void Reload()
     {
         Warning.Visibility = Visibility.Collapsed;
         try
@@ -104,12 +106,44 @@ public partial class MainWindow : Window
     private void ClearClick(object sender, RoutedEventArgs e) => Query.Clear();
     private void SearchChanged(object sender, TextChangedEventArgs e) => Filter();
 
+    private void ShowPage(UserControl page)
+    {
+        Home.Visibility = Visibility.Collapsed;
+        EditorSlot.Content = page;
+        EditorSlot.Visibility = Visibility.Visible;
+    }
+
+    private void HistoryClick(object sender, RoutedEventArgs e) => ShowHistory(Selected(sender));
+
+    internal void ShowHistory(Session session)
+    {
+        try { ShowPage(new HistoryPanel(this, _store, session.Id)); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            Dialog("История недоступна", ex.Message);
+        }
+    }
+
+    private async void QuickClick(object sender, RoutedEventArgs e) => await QuickSaveAsync();
+
+    internal async Task QuickSaveAsync(Session? target = null)
+    {
+        if (_running != null || Overlay.Visibility == Visibility.Visible ||
+            (EditorSlot.Content != null && EditorSlot.Content is not HistoryPanel)) return;
+        var panel = new QuickSavePanel(this, _store, _sessions.Select(card => card.Value).ToArray(), target);
+        ShowPage(panel);
+        if (target == null)
+        {
+            panel.NewTitle.Focus();
+            panel.NewTitle.SelectAll();
+        }
+        await panel.ScanAsync();
+    }
+
     internal SessionEditor StartEdit(Session? session = null)
     {
         var editor = new SessionEditor(this, _store, session);
-        Home.Visibility = Visibility.Collapsed;
-        EditorSlot.Content = editor;
-        EditorSlot.Visibility = Visibility.Visible;
+        ShowPage(editor);
         editor.FocusTitle();
         return editor;
     }
@@ -135,7 +169,8 @@ public partial class MainWindow : Window
     private void EditClick(object sender, RoutedEventArgs e) => StartEdit(Selected(sender));
     private async void ResumeClick(object sender, RoutedEventArgs e) => await Resume(Selected(sender));
 
-    internal void Dialog(string title, string message, string action = "Готово", Action? confirm = null, string details = "")
+    internal void Dialog(string title, string message, string action = "Готово", Action? confirm = null,
+        string details = "", bool destructive = true)
     {
         _confirm = confirm;
         Failures.ItemsSource = null;
@@ -150,7 +185,7 @@ public partial class MainWindow : Window
         ReportDetails.Visibility = details.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         Cancel.Visibility = confirm == null ? Visibility.Collapsed : Visibility.Visible;
         Confirm.Content = action;
-        Confirm.Background = Confirm.BorderBrush = (Brush)FindResource(confirm == null ? "Nord" : "Danger");
+        Confirm.Background = Confirm.BorderBrush = (Brush)FindResource(confirm == null || !destructive ? "Nord" : "Danger");
         (confirm == null ? Confirm : Cancel).Focus();
     }
 
@@ -188,6 +223,19 @@ public partial class MainWindow : Window
             if (e.Key == Key.Escape) { Dismiss(sender, e); e.Handled = true; }
             return;
         }
+        if (EditorSlot.Content is HistoryPanel)
+        {
+            if (e.Key == Key.Escape) { FinishEdit(false); e.Handled = true; }
+            return;
+        }
+        if (Quick is { } quick)
+        {
+            if (e.Key == Key.Escape) quick.Back();
+            else if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) quick.Save();
+            else return;
+            e.Handled = true;
+            return;
+        }
         if (Settings is { } settings)
         {
             if (e.Key == Key.Escape) settings.Back();
@@ -201,6 +249,8 @@ public partial class MainWindow : Window
             if (Editor != null) Editor.Back();
             else Query.Clear();
         }
+        else if (e.Key == Key.S && Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && Editor == null)
+            _ = QuickSaveAsync();
         else if (Keyboard.Modifiers != ModifierKeys.Control) return;
         else if (e.Key == Key.S && Editor != null) Editor.Save();
         else if (e.Key == Key.N && Editor == null) StartEdit();
@@ -212,7 +262,7 @@ public partial class MainWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         if (_running != null) { StopLaunch(); e.Cancel = true; }
-        else if (Editor is { Changed: true } || Settings is { Changed: true })
+        else if (Editor is { Changed: true } || Settings is { Changed: true } || Quick is { Changed: true })
         {
             e.Cancel = true;
             Dialog("Закрыть Afterstate?", "Изменения в сессии не сохранены.", "Закрыть", () =>

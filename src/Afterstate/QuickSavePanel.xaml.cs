@@ -1,0 +1,247 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Afterstate.Core;
+
+namespace Afterstate;
+
+public partial class QuickSavePanel : UserControl
+{
+    private readonly MainWindow _owner;
+    private readonly SessionStore _store;
+    private readonly Session[] _library;
+    private readonly string _suggested = $"Сессия {DateTime.Now:dd.MM.yyyy HH:mm}";
+    private readonly Dictionary<Guid, Draft> _drafts = [];
+    private SessionItem[]? _running;
+    private Draft _draft = new("");
+    private bool _changing;
+
+    internal Session? Target { get; private set; }
+    internal IReadOnlyList<QuickChoice> Rows { get; private set; } = [];
+    internal bool Changed => NewTitle.Text != _suggested || Note.Text != (Target?.Note ?? "") ||
+        _drafts.Values.Any(d => d.Changed);
+
+    private sealed class Draft(string note)
+    {
+        private readonly string _original = note;
+        public string Note = note;
+        public Dictionary<string, bool> Choices { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public bool Changed => Choices.Count > 0 || Note != _original;
+    }
+
+    internal QuickSavePanel(MainWindow owner, SessionStore store, Session[] library, Session? target)
+    {
+        _owner = owner;
+        _store = store;
+        _library = library;
+        InitializeComponent();
+        NewTitle.Text = _suggested;
+        NewTitle.TextChanged += (_, _) => { if (_running != null) Error.Visibility = Visibility.Collapsed; };
+        FilterTargets();
+        if (target == null) Choose(null);
+        else Destinations.SelectedItem = library.First(s => s.Id == target.Id);
+    }
+
+    internal async Task ScanAsync()
+    {
+        if (!ScanButton.IsEnabled) return;
+        ScanButton.IsEnabled = false;
+        Error.Visibility = Visibility.Collapsed;
+        _running = null;
+        Display();
+        try
+        {
+            _running = await Task.Run(() => QuickSave.Candidates(_owner.OpenPrograms()));
+        }
+        catch (Exception ex) when (ex is IOException or ExternalException or InvalidOperationException or
+            UnauthorizedAccessException or NotSupportedException or ArgumentException or System.Security.SecurityException)
+        {
+            Fail($"Не удалось получить список окон. Обновите список. {ex.Message}");
+        }
+        finally
+        {
+            ScanButton.IsEnabled = true;
+            Display();
+        }
+    }
+
+    private async void ScanClick(object sender, RoutedEventArgs e) => await ScanAsync();
+
+    private void FilterChanged(object sender, TextChangedEventArgs e) => FilterTargets();
+
+    private void FilterTargets()
+    {
+        if (Destinations == null) return;
+        var entries = _library.Where(item => item.Contains(Filter.Text.Trim())).ToArray();
+        Destinations.ItemsSource = entries;
+        if (Target != null && entries.Contains(Target)) Destinations.SelectedItem = Target;
+        NoResults.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        NoResults.Text = _library.Length == 0 ? "Здесь появятся сохранённые сессии." : "Совпадений нет.";
+    }
+
+    private void NewClick(object sender, RoutedEventArgs e)
+    {
+        Destinations.SelectedIndex = -1;
+        Choose(null);
+        NewTitle.Focus();
+        NewTitle.SelectAll();
+    }
+
+    private void TargetChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (Destinations.SelectedItem is Session session && Target != session) Choose(session);
+    }
+
+    private void Choose(Session? target)
+    {
+        _draft.Note = Note.Text;
+        Target = target;
+        var id = target?.Id ?? Guid.Empty;
+        if (!_drafts.TryGetValue(id, out var draft))
+            _drafts.Add(id, draft = new(target?.Note ?? ""));
+        _draft = draft;
+        Note.Text = draft.Note;
+        NewTarget.Background = target == null ? (Brush)FindResource("SelectedBackground") : Brushes.Transparent;
+        NewTarget.Foreground = (Brush)FindResource(target == null ? "Nord" : "Ink");
+        NewTarget.BorderBrush = (Brush)FindResource(target == null ? "Nord" : "Line");
+        NewTitle.Visibility = target == null ? Visibility.Visible : Visibility.Collapsed;
+        TargetTitle.Visibility = target == null ? Visibility.Collapsed : Visibility.Visible;
+        TargetTitle.Text = target?.Title ?? "";
+        TargetTitle.ToolTip = target?.Title;
+        SaveButton.Content = target == null ? "Сохранить" : "Обновить сессию";
+        if (_running != null) Error.Visibility = Visibility.Collapsed;
+        Display();
+    }
+
+    private void Display()
+    {
+        var items = Target?.Items ?? [];
+        var manual = items.Where(row => !row.FromQuickSave).ToArray();
+        ManualSection.Visibility = manual.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        ManualCount.Text = $"Останутся в сессии — {manual.Length}";
+        Manual.ItemsSource = manual.Select(item => new Entry(item, (Geometry)FindResource(item.IconKind.ToString()))).ToArray();
+
+        var rows = new List<QuickChoice>();
+        if (_running != null)
+        {
+            var known = items.ToLookup(i => i.Target, StringComparer.OrdinalIgnoreCase);
+            foreach (var window in _running)
+            {
+                var old = known[window.Target].FirstOrDefault();
+                if (old is { FromQuickSave: false }) continue;
+                rows.Add(NewRow(old ?? window, true, old == null && Target != null ? "Новая" : ""));
+            }
+            var open = _running.Select(app => app.Target).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var old in items.Where(i => i.FromQuickSave && !open.Contains(i.Target)))
+                rows.Add(NewRow(old, false, "Окно закрыто"));
+        }
+        Rows = rows;
+        Choices.ItemsSource = rows;
+        ContentScroll.ScrollToTop();
+        Status.Visibility = rows.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Status.Text = _running == null ? (ScanButton.IsEnabled ? "Список окон недоступен." : "Ищем открытые программы…")
+            : _running.Length == 0 ? "Нет доступных окон. Откройте нужные программы и обновите список."
+            : "Все открытые программы уже добавлены вручную.";
+        UpdateSummary();
+    }
+
+    private QuickChoice NewRow(SessionItem item, bool open, string status) =>
+        new(item, open, status, _draft.Choices.GetValueOrDefault(item.Target, open), SelectionChanged);
+
+    private void SelectionChanged(QuickChoice row)
+    {
+        if (row.Selected == row.Open) _draft.Choices.Remove(row.Item.Target);
+        else _draft.Choices[row.Item.Target] = row.Selected;
+        if (!_changing) UpdateSummary();
+    }
+
+    private void UpdateSummary()
+    {
+        int selected = Rows.Count(row => row.Selected);
+        int removed = Rows.Count(row => row.Item.FromQuickSave && !row.Selected);
+        int added = Rows.Count(row => !row.Item.FromQuickSave && row.Selected);
+        int total = Manual.Items.Count + selected;
+        ProgramCount.Text = $"Программы · {selected} из {Rows.Count}";
+        SelectButton.Visibility = Rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SelectButton.Content = selected == Rows.Count ? "Снять выбор" : "Выбрать все";
+        SaveButton.IsEnabled = _running != null && total > 0;
+        Summary.Text = total == 0 ? "Выберите хотя бы одну программу."
+            : Target == null ? $"Элементов в новой сессии — {total}"
+            : $"Всего — {total}     Добавится — {added}     Будет убрано — {removed}";
+    }
+
+    private void SelectClick(object sender, RoutedEventArgs e)
+    {
+        bool select = Rows.Any(row => !row.Selected);
+        _changing = true;
+        foreach (var row in Rows) row.Selected = select;
+        _changing = false;
+        UpdateSummary();
+    }
+
+    internal void Save()
+    {
+        if (!SaveButton.IsEnabled) return;
+        Session source = Target ?? new Session { Title = NewTitle.Text.Trim() };
+        if (string.IsNullOrWhiteSpace(source.Title)) { Fail("Введите название сессии."); NewTitle.Focus(); return; }
+        var update = source with
+        {
+            Note = Note.Text == source.Note ? source.Note : Note.Text.Trim(),
+            Items = QuickSave.Merge(source.Items, Rows.Where(row => row.Selected).Select(row => row.Item)),
+            Modified = DateTimeOffset.UtcNow
+        };
+        var removed = Rows.Where(row => !row.Selected && row.Item.FromQuickSave).Select(row => row.Item.Name).ToArray();
+        if (removed.Length == 0) Commit(update);
+        else _owner.Dialog("Обновить сессию?", $"Из «{source.Title}» будут убраны программы, сохранённые автоматически.\n\n" +
+            string.Join("\n", removed) + "\n\nПредыдущий состав останется в истории.", "Обновить", () => Commit(update), destructive: false);
+    }
+
+    private void Commit(Session update)
+    {
+        try
+        {
+            if (Target == null || !update.SameContent(Target)) _store.Save(update);
+            _owner.FinishEdit(true);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { Fail(ex.Message); }
+    }
+
+    internal void Back()
+    {
+        if (Changed) _owner.Dialog("Отменить изменения?", "Изменения быстрого сохранения будут потеряны.",
+            "Выйти без сохранения", () => _owner.FinishEdit(false));
+        else _owner.FinishEdit(false);
+    }
+
+    private void Fail(string message)
+    {
+        Error.Text = message;
+        Error.ToolTip = message;
+        Error.Visibility = Visibility.Visible;
+    }
+
+    private void BackClick(object sender, RoutedEventArgs e) => Back();
+    private void SaveClick(object sender, RoutedEventArgs e) => Save();
+}
+
+internal sealed class QuickChoice(SessionItem item, bool open, string status, bool selected, Action<QuickChoice> changed)
+    : INotifyPropertyChanged
+{
+    public SessionItem Item { get; } = item;
+    public bool Open { get; } = open;
+    public string Status { get; } = status;
+    public bool Selected
+    {
+        get;
+        set
+        {
+            if (value == field) return;
+            field = value;
+            PropertyChanged?.Invoke(this, new(nameof(Selected)));
+            changed(this);
+        }
+    } = selected;
+    public event PropertyChangedEventHandler? PropertyChanged;
+}

@@ -7,7 +7,7 @@ public sealed record OpenResult(SessionItem Item, string? Error)
 {
     public SessionItem Resolved { get; init; } = Item;
     public bool Success => Error is null;
-    public bool CanRepair => Item.Kind != ItemKind.Link;
+    public bool CanRepair { get; init; } = Item.Kind != ItemKind.Link;
 }
 
 public sealed class SessionRunner(Action<SessionItem> open)

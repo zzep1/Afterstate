@@ -11,9 +11,11 @@ public partial class MainWindow
     private CancellationTokenSource? _running;
     private LaunchReport? _report;
 
-    private sealed class LaunchReport(Session session)
+    private sealed class LaunchReport(Session session, int? version = null)
     {
         public Session Session = session;
+        public bool ReadOnly => version != null;
+        public string Title => ReadOnly ? $"Версия {version} · {Session.Title}" : Session.Title;
         public List<OpenResult> Failed = [];
         public List<SessionItem> Opened = [];
         public bool Stopped;
@@ -25,9 +27,7 @@ public partial class MainWindow
     internal LaunchPanel Configure(Session session)
     {
         var panel = new LaunchPanel(this, session);
-        Home.Visibility = Visibility.Collapsed;
-        EditorSlot.Content = panel;
-        EditorSlot.Visibility = Visibility.Visible;
+        ShowPage(panel);
         return panel;
     }
 
@@ -39,6 +39,9 @@ public partial class MainWindow
         FinishEdit(changed);
         if (selected != null) await LaunchAsync(new(session), selected);
     }
+
+    internal Task RunVersionAsync(SessionRevision version) =>
+        LaunchAsync(new(version.State, version.Number), version.State.Items);
 
     internal Task Resume(Session session) => LaunchAsync(new(session), session.Items);
 
@@ -53,7 +56,7 @@ public partial class MainWindow
         if (_running != null) return;
         using var stop = new CancellationTokenSource();
         _running = stop;
-        Dialog(report.Session.Title, "Подготовка к запуску…", "Остановить");
+        Dialog(report.Title, "Подготовка к запуску…", "Остановить");
         int current = 0;
         var progress = new Progress<SessionItem>(item =>
         {
@@ -78,11 +81,13 @@ public partial class MainWindow
             report.Failed = [.. results.Where(r => !r.Success), .. pending];
             int completed = results.Count(r => r.Success);
             report.Opened.AddRange(results.Where(r => r.Success).Select(r => r.Resolved));
-            if (completed > 0)
+            if (completed > 0 && !report.ReadOnly)
             {
                 try
                 {
-                    report.Session = _store.Save(report.Session with { LastOpened = DateTimeOffset.UtcNow });
+                    var now = DateTimeOffset.UtcNow;
+                    _store.MarkOpened(report.Session.Id, now);
+                    report.Session = report.Session with { LastOpened = now };
                     Reload();
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -109,15 +114,16 @@ public partial class MainWindow
         var summary = report.Stopped ? "Запуск остановлен. " : "";
         summary += $"Открыто — {report.Opened.Count}.";
         if (report.Failed.Count > 0) summary += $" Ошибок — {report.Failed.Count}.";
-        Dialog(report.Session.Title, summary + note, details: report.Warning);
+        Dialog(report.Title, summary + note, details: report.Warning);
         if (report.Failed.Count == 0) return;
-        Failures.ItemsSource = report.Failed;
+        Failures.ItemsSource = report.ReadOnly
+            ? report.Failed.Select(f => f with { CanRepair = false }).ToArray() : report.Failed;
         Failures.Visibility = Retry.Visibility = Visibility.Visible;
     }
 
     private async void RepairClick(object sender, RoutedEventArgs e)
     {
-        if (_report == null) return;
+        if (_report == null || _report.ReadOnly) return;
         var failed = (OpenResult)((Button)sender).DataContext;
         if (failed.Item.IsProgram)
         {
@@ -158,7 +164,7 @@ public partial class MainWindow
 
     internal void Repair(OpenResult failed, SessionItem replacement)
     {
-        if (_report is not { } report || !report.Failed.Contains(failed)) return;
+        if (_report is not { ReadOnly: false } report || !report.Failed.Contains(failed)) return;
         var items = report.Session.Items.ToArray();
         int index = Array.FindIndex(items, row => ReferenceEquals(row, failed.Item));
         if (index < 0) return;

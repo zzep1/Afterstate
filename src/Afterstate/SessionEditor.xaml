@@ -135,6 +135,10 @@
                                                 <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Tag="{StaticResource Edit}" Click="ReplaceClick"
                                                         VerticalAlignment="Center" ToolTip="Заменить программу" AutomationProperties.Name="Заменить программу"
                                                         Visibility="{Binding Item.IsProgram, Converter={StaticResource VisibleIf}}"/>
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Tag="{StaticResource Pin}" Click="PinClick"
+                                                        Foreground="{StaticResource Nord}" VerticalAlignment="Center"
+                                                        ToolTip="Закрепить при быстром сохранении" AutomationProperties.Name="Закрепить при быстром сохранении"
+                                                        Visibility="{Binding Item.FromQuickSave, Converter={StaticResource VisibleIf}}"/>
                                                 <StackPanel ToolTip="{Binding Item.Target}">
                                                     <TextBlock Text="{Binding Item.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                                                     <TextBlock DataContext="{Binding Item}" Style="{StaticResource ItemTarget}" Margin="0,3,0,0"/>

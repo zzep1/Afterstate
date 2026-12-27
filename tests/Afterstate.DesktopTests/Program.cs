@@ -37,6 +37,8 @@ internal static class Program
                 var output = args.FirstOrDefault(arg => arg != "--shell");
                 SteamCheck.Run();
                 FocusCheck.Run();
+                await QuickSaveCheck.Run(output);
+                await HistoryCheck.Run(output);
                 await SteamPickerCheck.Run(output);
                 await LaunchCheck.Run(output);
                 await Exercise(output);

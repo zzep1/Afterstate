@@ -14,6 +14,12 @@
             <Setter Property="ToolTip" Value="Настроить запуск"/>
             <Setter Property="AutomationProperties.Name" Value="Настроить запуск"/>
         </Style>
+        <Style x:Key="ShowHistory" TargetType="Button" BasedOn="{StaticResource Plain}">
+            <Setter Property="Tag" Value="{StaticResource History}"/>
+            <Setter Property="ToolTip" Value="История сессии"/>
+            <Setter Property="AutomationProperties.Name" Value="История сессии"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <DataTemplate x:Key="CardTemplate">
             <Border Style="{StaticResource Box}" Margin="8">
                 <Grid>
@@ -31,8 +37,9 @@
                     <StackPanel Grid.Row="1" Margin="16,10,16,16">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Tag="{StaticResource Edit}"
-                                    ToolTip="Изменить сессию" AutomationProperties.Name="Изменить сессию" Click="EditClick" Margin="0,0,-6,0"/>
-                            <Button DockPanel.Dock="Right" Style="{StaticResource ConfigureLaunch}" Click="ConfigureClick"/>
+                                    ToolTip="Изменить сессию" AutomationProperties.Name="Изменить сессию" Click="EditClick" Margin="0,0,-5,0" Padding="4,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource ConfigureLaunch}" Padding="4,0" Click="ConfigureClick"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource ShowHistory}" Padding="4,0" Click="HistoryClick"/>
                             <TextBlock Text="{Binding Value.Title}" ToolTip="{Binding Value.Title}" TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource Section}"/>
                         </DockPanel>
@@ -65,6 +72,7 @@
                     <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,13,0" Style="{StaticResource Plain}"
                             Tag="{StaticResource Edit}" ToolTip="Изменить сессию" AutomationProperties.Name="Изменить сессию" Click="EditClick"/>
                     <Button DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource ConfigureLaunch}" Click="ConfigureClick"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource ShowHistory}" Click="HistoryClick"/>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="9,0,0,0" ToolTip="{Binding Details}">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource Application}" Margin="0,0,6,0"/>
                         <TextBlock Text="{Binding Value.Items.Length}" Style="{StaticResource Subtle}"/>
@@ -132,7 +140,8 @@
                                             <StackPanel Orientation="Horizontal">
                                                 <Button x:Name="Start" Tag="{StaticResource Plus}" Content="Создать сессию" Height="43"
                                                         Style="{StaticResource Primary}" Click="NewClick"/>
-                                                <TextBlock Text="Ctrl + N" Style="{StaticResource Subtle}" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                                <Button x:Name="WelcomeQuick" Tag="{StaticResource Quick}" Content="Быстрое сохранение"
+                                                        Height="43" Margin="12,0,0,0" Click="QuickClick" ToolTip="Ctrl + Shift + S"/>
                                             </StackPanel>
                                         </StackPanel>
                                     </Border>
@@ -181,8 +190,12 @@
                             <DockPanel Margin="0,29,0,22">
                                 <TextBlock Text="Мои сессии" Style="{StaticResource Title}"/>
                                 <TextBlock x:Name="Count" Style="{StaticResource Section}" Foreground="{StaticResource Quiet}" Margin="12,4,0,0"/>
-                                <Button HorizontalAlignment="Right" Style="{StaticResource Primary}" Tag="{StaticResource Plus}"
-                                        Content="Новая сессия" Click="NewClick" ToolTip="Ctrl + N"/>
+                                <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                                    <Button x:Name="LibraryQuick" Content="Быстрое сохранение" Tag="{StaticResource Quick}"
+                                            Click="QuickClick" ToolTip="Ctrl + Shift + S" Margin="0,0,10,0"/>
+                                    <Button Style="{StaticResource Primary}" Tag="{StaticResource Plus}"
+                                            Content="Новая сессия" Click="NewClick" ToolTip="Ctrl + N"/>
+                                </StackPanel>
                             </DockPanel>
                             <DockPanel Grid.Row="1" Margin="0,0,0,14">
                                 <Border Style="{StaticResource Box}" CornerRadius="8" DockPanel.Dock="Right" Padding="2" Margin="16,0,0,0">
