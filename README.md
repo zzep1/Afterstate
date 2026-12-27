@@ -1,5 +1,12 @@
 # Afterstate
 
+[![Скачать Afterstate.exe для Windows x64](docs/download.svg)](https://github.com/zzep1/Afterstate/releases/latest/download/Afterstate.exe)
+
+**[Скачать для Windows x64](https://github.com/zzep1/Afterstate/releases/latest/download/Afterstate.exe)** · [Все выпуски](https://github.com/zzep1/Afterstate/releases)
+
+Для запуска нужен только `Afterstate.exe`. Устанавливать .NET отдельно не нужно.
+**Code → Download ZIP** и **Source code** содержат исходники и тесты для разработчиков. Готового приложения в них нет.
+
 [![Windows](https://github.com/zzep1/Afterstate/actions/workflows/windows.yml/badge.svg)](https://github.com/zzep1/Afterstate/actions/workflows/windows.yml)
 
 Afterstate сохраняет рабочие сессии в Windows. Соберите нужные программы, папки, документы и ссылки на одной карточке. Оставьте короткую заметку, чтобы при следующем запуске вспомнить, на чём остановились.
@@ -8,7 +15,7 @@ Afterstate сохраняет рабочие сессии в Windows. Собер
 
 ## Начало работы
 
-1. Скачайте [Afterstate 0.2.0 для Windows x64](https://github.com/zzep1/Afterstate/releases/download/v0.2.0/Afterstate-v0.2.0-win-x64.zip) и распакуйте архив целиком. Нужен **.NET Desktop Runtime 10 x64** или соответствующий SDK.
+1. Скачайте [Afterstate.exe](https://github.com/zzep1/Afterstate/releases/latest/download/Afterstate.exe) и сохраните его в удобную папку.
 2. Закройте предыдущую версию, если она открыта, и запустите `Afterstate.exe`. Установщик и учётная запись не требуются.
 3. Нажмите **Создать сессию**. Введите название, например «Подготовка к зачёту». Добавьте папку с конспектами, ссылку на курс и программу из списка открытых окон или меню «Пуск». Файлы и папки можно перетаскивать в редактор.
 4. Укажите категорию и заметку по желанию. Для собственной обложки нажмите **Снимок экрана**. Afterstate на мгновение скроется и захватит основной монитор. Проверьте превью перед сохранением.
@@ -63,7 +70,15 @@ dotnet run --project src/Afterstate -c Release
 
 Для проверки каталога текущего пользователя выполните `dotnet run --project tests/Afterstate.DesktopTests -c Release -- --catalog`. Дополнительные ключи `--chatgpt` и `--calculator` включают реальный запуск этих приложений на компьютере с соответствующими регистрациями Windows. В автоматической сборке используются только временные сессии, тестовый исполняемый файл и его ярлык.
 
-Собрать архив для компьютера с установленным .NET Desktop Runtime 10 можно так.
+Собрать один автономный файл с библиотеками .NET можно командой
+
+```powershell
+dotnet publish src/Afterstate -c Release -r win-x64 --self-contained true -p:PublishProfile=Portable -o artifacts/portable
+```
+
+При первом запуске Windows-библиотеки извлекаются в локальный кэш. Для обновления достаточно закрыть Afterstate и заменить исполняемый файл.
+
+Собрать компактный архив для компьютера с установленным .NET Desktop Runtime 10 можно так.
 
 ```powershell
 dotnet publish src/Afterstate -c Release -r win-x64 --self-contained false -p:DebugType=None -o artifacts/Afterstate-v0.2.0

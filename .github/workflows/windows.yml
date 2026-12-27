@@ -31,3 +31,11 @@ jobs:
         run: dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- --shell
       - name: Package the Windows desktop app
         run: dotnet publish src/Afterstate -c Release -r win-x64 --self-contained false -p:DebugType=None -o artifacts/Afterstate
+      - name: Verify the standalone download
+        run: |
+          dotnet publish src/Afterstate -c Release -r win-x64 --self-contained true -p:PublishProfile=Portable -o artifacts/portable
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem artifacts/portable -Force)
+          if ($files.Count -ne 1 -or $files[0].Name -ne 'Afterstate.exe' -or !$files[0].Length) {
+            throw 'The portable build must contain only Afterstate.exe'
+          }
