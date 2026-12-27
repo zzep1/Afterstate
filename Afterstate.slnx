@@ -1,8 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Afterstate.Core/Afterstate.Core.csproj" />
+    <Project Path="src/Afterstate/Afterstate.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Afterstate.DesktopTests/Afterstate.DesktopTests.csproj" />
     <Project Path="tests/Afterstate.Tests/Afterstate.Tests.csproj" />
   </Folder>
 </Solution>
