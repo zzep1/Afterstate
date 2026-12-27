@@ -3,7 +3,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using Afterstate;
 using Afterstate.Core;
 
@@ -12,14 +11,21 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
-
+        // The shell integration test launches only this executable as a signal sender.
+        if (Environment.GetEnvironmentVariable("AFTERSTATE_TEST_EVENT") is { } eventName)
+        {
+            using var signal = EventWaitHandle.OpenExisting(eventName);
+            signal.Set();
+            return 0;
+        }
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources = new ResourceDictionary { Source = new Uri("pack://application:,,,/Afterstate;component/Theme.xaml") };
         app.Dispatcher.InvokeAsync(async () =>
         {
             try
             {
-                await Exercise(args.FirstOrDefault());
+                await Exercise(args.FirstOrDefault(arg => arg != "--shell"));
+                if (args.Contains("--shell")) await CheckShell();
                 Console.WriteLine("Desktop checks passed");
                 app.Shutdown(0);
             }
@@ -32,6 +38,22 @@ internal static class Program
         return app.Run();
     }
 
+    private static async Task CheckShell()
+    {
+        string signalName = $"AfterstateTest-{Guid.NewGuid():N}";
+        using var signal = new EventWaitHandle(false, EventResetMode.AutoReset, signalName);
+        var executable = Environment.ProcessPath!;
+        Assert(Path.GetFileName(executable) == "Afterstate.DesktopTests.exe", "Using the test executable");
+        try
+        {
+            Environment.SetEnvironmentVariable("AFTERSTATE_TEST_EVENT", signalName);
+            var app = new SessionItem(ItemKind.Application, executable);
+            await Task.Run(() => Desktop.Open(app));
+            Assert(signal.WaitOne(TimeSpan.FromSeconds(10)), "Windows shell opened the test app");
+        }
+        finally { Environment.SetEnvironmentVariable("AFTERSTATE_TEST_EVENT", null); }
+    }
+
     private static async Task Exercise(string? output)
     {
         var temp = Directory.CreateTempSubdirectory("Afterstate-UI-");
@@ -42,6 +64,8 @@ internal static class Program
             void FakeOpen(SessionItem item) => opened.Add(item.Target);
             var view = new MainWindow(store, FakeOpen);
             Render(view, output, "welcome");
+            Render(view, output, "welcome-small", 810, 560);
+            Assert(view.Welcome.ScrollableHeight == 0, "Quick start fits minimum window size");
             Assert(view.Welcome.Visibility == Visibility.Visible, "First run");
             Click(view.Start);
             var editor = (SessionEditor)view.EditorSlot.Content;
@@ -102,7 +126,16 @@ internal static class Program
             {
                 var bytes = Guid.NewGuid().ToByteArray();
                 bytes[0] = (byte)(i + 1);
+                SessionItem[] examples =
+                [
+                    new(ItemKind.Application, @"C:\Demo\Editor.exe"),
+                    new(ItemKind.Folder, @"C:\Demo\Project"),
+                    new(ItemKind.Link, "https://example.org/study"),
+                    new(ItemKind.File, @"C:\Demo\Notes.txt")
+                ];
+                int[][] targets = [[0, 1, 2, 3], [3, 2], [0, 2], [0, 1], [1, 2, 3], [3]];
                 store.Save(study with { Id = new Guid(bytes), Title = names[i], Category = tags[i], Note = notes[i],
+                    Items = targets[i].Select(index => examples[index]).ToArray(),
                     Modified = DateTimeOffset.UtcNow.AddHours(-i * 3) });
             }
             view = new MainWindow(store, FakeOpen);
@@ -111,11 +144,33 @@ internal static class Program
             Click(view.ListMode);
             Render(view, output, "list");
             Assert(view.Cards.Items.Count == names.Length, "Both modes keep sessions");
+
+            var resource = new Uri("pack://application:,,,/Afterstate;component/Assets/Lake1.jpg");
+            using var source = Application.GetResourceStream(resource).Stream;
+            using var buffer = new MemoryStream();
+            source.CopyTo(buffer);
+            var image = buffer.ToArray();
+            var preview = store.Save(study, image);
+            Assert(Desktop.Preview(store.PreviewPath(preview))?.PixelWidth == 540, "Scaled JPEG preview");
+            File.WriteAllBytes(store.PreviewPath(preview)!, [1, 2, 3]);
+            Assert(Desktop.Preview(store.PreviewPath(preview)) == null, "Damaged image falls back to artwork");
+            store.Delete(preview);
+            for (int i = names.Length; i < 120; i++)
+                store.Save(study with { Id = Guid.NewGuid(), Title = $"Место {i}", Modified = DateTimeOffset.UtcNow }, image);
+            view = new MainWindow(store, FakeOpen);
+            Render(view, null, "long-library");
+            int active = Enumerable.Range(0, view.Cards.Items.Count)
+                .Count(i => view.Cards.ItemContainerGenerator.ContainerFromIndex(i) != null);
+            Console.WriteLine($"120 sessions: {active} of {view.Cards.Items.Count} rows rendered");
+            Assert(active is > 0 and < 10 && view.Cards.Items.Count == 40, "Offscreen rows deferred");
+            view.Query.Text = "Место 119";
+            Render(view, null, "filtered");
+            Assert(view.Cards.Items.Count == 1, "Search covers offscreen rows");
         }
         finally { temp.Delete(true); }
     }
 
-    private static void Render(MainWindow view, string? output, string name, int width = 1080, int height = 740)
+    private static void Render(MainWindow view, string? output, string name, int width = 1080, int height = 800)
     {
         var root = (FrameworkElement)view.Content;
         root.Measure(new Size(width, height));

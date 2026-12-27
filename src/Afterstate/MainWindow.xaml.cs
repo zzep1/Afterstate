@@ -14,6 +14,7 @@ public partial class MainWindow : Window
     private readonly Action<SessionItem> _open;
     private List<SessionCard> _sessions = [];
     private bool _list;
+    private int _columns;
     private bool _busy;
     private Action? _confirm;
     private SessionEditor? Editor => EditorSlot.Content as SessionEditor;
@@ -45,9 +46,19 @@ public partial class MainWindow : Window
             ShowWarning("Не удалось открыть библиотеку. Проверьте доступ к папке сессий.", ex.Message);
         }
         Welcome.Visibility = _sessions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_sessions.Count == 0)
+        {
+            Banner.Background ??= new ImageBrush(new BitmapImage(new Uri(
+                "pack://application:,,,/Afterstate;component/Assets/Lake0.jpg")))
+                { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right };
+        }
+        else Banner.Background = null;
         Library.Visibility = _sessions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         Filter();
     }
+
+    private void WelcomeResized(object sender, SizeChangedEventArgs e) =>
+        Banner.Height = Math.Clamp(e.NewSize.Height - 226, 225, 310);
 
     private void ShowWarning(string text, string details)
     {
@@ -60,18 +71,18 @@ public partial class MainWindow : Window
     {
         var query = Query.Text.Trim();
         var matches = _sessions.Where(card => card.Value.Contains(query)).ToList();
-        Cards.ItemsSource = matches;
+        var template = (DataTemplate)FindResource(_list ? "ListTemplate" : "CardTemplate");
+        Cards.ItemsSource = matches.Chunk(_columns).Select(chunk => new CardRow(chunk, _columns, template)).ToList();
         Count.Text = query.Length == 0 ? $"{matches.Count}" : $"{matches.Count} из {_sessions.Count}";
         NoMatches.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Hint.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Clear.Visibility = Query.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Shelf.ScrollToTop();
+        (Cards.Template.FindName("Shelf", Cards) as ScrollViewer)?.ScrollToTop();
     }
 
     private void SetLayout(bool list)
     {
         _list = list;
-        Cards.ItemTemplate = (DataTemplate)FindResource(list ? "ListTemplate" : "CardTemplate");
         foreach (var button in new[] { GridMode, ListMode })
         {
             bool selected = (button == ListMode) == list;
@@ -81,7 +92,13 @@ public partial class MainWindow : Window
         UpdateColumns();
     }
 
-    private void UpdateColumns() => Cards.Tag = _list ? 1 : Math.Clamp((int)(Shelf.ActualWidth / 300), 2, 4);
+    private void UpdateColumns()
+    {
+        int count = _list ? 1 : Math.Clamp((int)(Cards.ActualWidth / 308), 2, 4);
+        if (count == _columns) return;
+        _columns = count;
+        Filter();
+    }
     private void ChangeMode(object sender, RoutedEventArgs e) => SetLayout(sender == ListMode);
     private void ShelfSizeChanged(object sender, SizeChangedEventArgs e) => UpdateColumns();
     private void ClearClick(object sender, RoutedEventArgs e) => Query.Clear();
@@ -142,7 +159,7 @@ public partial class MainWindow : Window
                 }
             }
             var note = string.IsNullOrEmpty(session.Note) ? "" : $"\n\n{session.Note}";
-            Dialog(session.Title, $"Передано на открытие — {success} из {results.Count}.{note}",
+            Dialog(session.Title, $"Запущено элементов — {success} из {results.Count}.{note}",
                 details: string.Join("\n", errors));
         }
         finally
@@ -237,12 +254,16 @@ public partial class MainWindow : Window
     private void CloseClick(object sender, RoutedEventArgs e) => Close();
 }
 
+// WPF recycles whole rows, so a long library only decodes images near the viewport.
+internal sealed record CardRow(SessionCard[] Items, int Columns, DataTemplate CardTemplate);
+
 internal sealed class SessionCard(Session session, string? preview)
 {
     public Session Value => session;
     public bool HasCategory => session.Category.Length > 0;
     public string Details => string.Join("\n", session.Items.Select(item => item.Name));
-    public string ListMeta => (HasCategory ? $"{session.Category}   ·   " : "") + $"Элементов — {session.Items.Length}";
+    public IEnumerable<Geometry> Symbols => session.Items.Select(item => item.Kind).Distinct()
+        .Select(kind => (Geometry)Application.Current.FindResource(kind.ToString()));
 
     public string Summary
     {
