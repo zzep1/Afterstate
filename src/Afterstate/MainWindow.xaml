@@ -8,6 +8,12 @@
         <WindowChrome CaptionHeight="46" CornerRadius="0" GlassFrameThickness="0" ResizeBorderThickness="6" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
+        <Geometry x:Key="Controls">M3 5H6 M10 5H17 M3 15H11 M15 15H17 M6 3H10V7H6Z M11 13H15V17H11Z</Geometry>
+        <Style x:Key="ConfigureLaunch" TargetType="Button" BasedOn="{StaticResource Plain}">
+            <Setter Property="Tag" Value="{StaticResource Controls}"/>
+            <Setter Property="ToolTip" Value="Настроить запуск"/>
+            <Setter Property="AutomationProperties.Name" Value="Настроить запуск"/>
+        </Style>
         <DataTemplate x:Key="CardTemplate">
             <Border Style="{StaticResource Box}" Margin="8">
                 <Grid>
@@ -25,7 +31,8 @@
                     <StackPanel Grid.Row="1" Margin="16,10,16,16">
                         <DockPanel>
                             <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Tag="{StaticResource Edit}"
-                                    ToolTip="Изменить сессию" AutomationProperties.Name="Изменить сессию" Click="EditClick" Margin="5,0,-6,0"/>
+                                    ToolTip="Изменить сессию" AutomationProperties.Name="Изменить сессию" Click="EditClick" Margin="0,0,-6,0"/>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource ConfigureLaunch}" Click="ConfigureClick"/>
                             <TextBlock Text="{Binding Value.Title}" ToolTip="{Binding Value.Title}" TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource Section}"/>
                         </DockPanel>
@@ -57,6 +64,7 @@
                             Padding="14,0" Tag="{StaticResource Continue}" Click="ResumeClick" Content="Продолжить"/>
                     <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="10,0,13,0" Style="{StaticResource Plain}"
                             Tag="{StaticResource Edit}" ToolTip="Изменить сессию" AutomationProperties.Name="Изменить сессию" Click="EditClick"/>
+                    <Button DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource ConfigureLaunch}" Click="ConfigureClick"/>
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="9,0,0,0" ToolTip="{Binding Details}">
                         <Path Style="{StaticResource Icon}" Data="{StaticResource Application}" Margin="0,0,6,0"/>
                         <TextBlock Text="{Binding Value.Items.Length}" Style="{StaticResource Subtle}"/>
@@ -228,13 +236,13 @@
                         <DockPanel Grid.Row="2" Margin="0,4,0,14">
                             <Button Style="{StaticResource Plain}" Tag="{StaticResource Shield}" Click="InfoClick" Margin="-8,0,0,0"
                                     FontWeight="Regular" FontSize="13" Content="Данные хранятся на этом компьютере" ToolTip="О хранении данных"/>
-                            <TextBlock Text="Afterstate  /  v0.2.0" Style="{StaticResource Subtle}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                            <TextBlock Text="Afterstate  /  v0.3.0" Style="{StaticResource Subtle}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                         </DockPanel>
                     </Grid>
                     <ContentControl x:Name="EditorSlot" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                 </Grid>
                 <Border x:Name="Overlay" Background="#B509090B" Visibility="Collapsed" Padding="20">
-                    <Border Style="{StaticResource Box}" VerticalAlignment="Center" Width="486" Padding="24">
+                    <Border Style="{StaticResource Box}" VerticalAlignment="Center" Width="526" Padding="24">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -242,13 +250,32 @@
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
                             <TextBlock x:Name="DialogTitle" Style="{StaticResource Section}" FontSize="21" TextTrimming="CharacterEllipsis"/>
-                            <ScrollViewer Grid.Row="1" Margin="0,15,0,22" VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer x:Name="DialogScroll" Grid.Row="1" Margin="0,15,0,22" VerticalScrollBarVisibility="Auto">
                                 <StackPanel>
                                     <TextBlock x:Name="Message" TextWrapping="Wrap" Foreground="#CBCBD3" LineHeight="21" Margin="0,0,10,0"/>
+                                    <ItemsControl x:Name="Failures" Margin="0,6,10,0" Visibility="Collapsed">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="0,10,0,4" Margin="0,8,0,0">
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Foreground="{StaticResource Nord}"
+                                                                Margin="8,0,0,0" Content="Исправить" Click="RepairClick" VerticalAlignment="Top"
+                                                                Visibility="{Binding CanRepair, Converter={StaticResource VisibleIf}}"/>
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Item.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                                            <TextBlock Text="{Binding Item.Target}" Style="{StaticResource Subtle}" ToolTip="{Binding Item.Target}"/>
+                                                            <TextBlock Text="{Binding Error}" Foreground="{StaticResource Danger}" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
                                     <TextBlock x:Name="ReportDetails" TextWrapping="Wrap" Foreground="{StaticResource Danger}" Margin="0,12,10,0"/>
                                 </StackPanel>
                             </ScrollViewer>
                             <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                <Button x:Name="Retry" Content="Повторить неудачные" Click="RetryClick" Margin="0,0,10,0" Visibility="Collapsed"/>
                                 <Button x:Name="Cancel" Style="{StaticResource Plain}" Content="Отмена" Margin="0,0,10,0" Click="Dismiss"/>
                                 <Button x:Name="Confirm" Style="{StaticResource Primary}" Click="ConfirmClick" MinWidth="88"/>
                             </StackPanel>

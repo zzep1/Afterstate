@@ -1,0 +1,193 @@
+using System.Windows;
+using System.Windows.Controls;
+using Afterstate.Core;
+using Microsoft.Win32;
+
+namespace Afterstate;
+
+public partial class MainWindow
+{
+    internal Func<SessionItem[]> InstalledPrograms { get; set; } = AppCatalog.Installed;
+    private CancellationTokenSource? _running;
+    private LaunchReport? _report;
+
+    private sealed class LaunchReport(Session session)
+    {
+        public Session Session = session;
+        public List<OpenResult> Failed = [];
+        public List<SessionItem> Opened = [];
+        public bool Stopped;
+        public string Warning = "";
+    }
+
+    private void ConfigureClick(object sender, RoutedEventArgs e) => Configure(Selected(sender));
+
+    internal LaunchPanel Configure(Session session)
+    {
+        var panel = new LaunchPanel(this, session);
+        Home.Visibility = Visibility.Collapsed;
+        EditorSlot.Content = panel;
+        EditorSlot.Visibility = Visibility.Visible;
+        return panel;
+    }
+
+    internal async Task ApplyLaunchAsync(Session original, SessionItem[] ordered, SessionItem[]? selected)
+    {
+        var session = original with { Items = ordered };
+        bool changed = !ordered.SequenceEqual(original.Items);
+        if (changed) session = _store.Save(session with { Modified = DateTimeOffset.UtcNow });
+        FinishEdit(changed);
+        if (selected != null) await LaunchAsync(new(session), selected);
+    }
+
+    internal Task Resume(Session session) => LaunchAsync(new(session), session.Items);
+
+    private async void RetryClick(object sender, RoutedEventArgs e) => await RetryAsync();
+
+    internal Task RetryAsync() => _report is { Failed.Count: > 0 } report
+        ? LaunchAsync(report, report.Failed.Select(f => f.Item).ToArray())
+        : Task.CompletedTask;
+
+    private async Task LaunchAsync(LaunchReport report, SessionItem[] selected)
+    {
+        if (_running != null) return;
+        using var stop = new CancellationTokenSource();
+        _running = stop;
+        Dialog(report.Session.Title, "Подготовка к запуску…", "Остановить");
+        int current = 0;
+        var progress = new Progress<SessionItem>(item =>
+        {
+            if (_running != stop || stop.IsCancellationRequested) return;
+            var wait = item.DelaySeconds == 0 ? "" : $"  ·  Пауза {item.DelaySeconds} с";
+            Message.Text = $"{++current} из {selected.Length}  ·  {item.Name}{wait}";
+        });
+        var runner = new SessionRunner(_open)
+        {
+            ReadPackages = AppCatalog.Packages,
+            TryFocus = Desktop.TryFocus,
+            PreviouslyOpened = report.Opened
+        };
+        try
+        {
+            var results = await Task.Run(() => runner.RunAsync(selected, stop.Token, progress));
+            report.Stopped = stop.IsCancellationRequested;
+            // Keep untouched failures if a retry was interrupted during a delay.
+            var pending = report.Stopped
+                ? report.Failed.Where(f => !results.Any(r => ReferenceEquals(r.Item, f.Item)))
+                : [];
+            report.Failed = [.. results.Where(r => !r.Success), .. pending];
+            int completed = results.Count(r => r.Success);
+            report.Opened.AddRange(results.Where(r => r.Success).Select(r => r.Resolved));
+            if (completed > 0)
+            {
+                try
+                {
+                    report.Session = _store.Save(report.Session with { LastOpened = DateTimeOffset.UtcNow });
+                    Reload();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    report.Warning = $"Не удалось обновить дату запуска. {ex.Message}";
+                }
+            }
+        }
+        finally { _running = null; }
+        ShowReport(report);
+    }
+
+    private void StopLaunch()
+    {
+        _running?.Cancel();
+        Confirm.IsEnabled = false;
+        Message.Text = "Останавливаем запуск. Уже открытые окна останутся на месте.";
+    }
+
+    private void ShowReport(LaunchReport report)
+    {
+        _report = report;
+        string note = string.IsNullOrEmpty(report.Session.Note) ? "" : $"\n\n{report.Session.Note}";
+        var summary = report.Stopped ? "Запуск остановлен. " : "";
+        summary += $"Открыто — {report.Opened.Count}.";
+        if (report.Failed.Count > 0) summary += $" Ошибок — {report.Failed.Count}.";
+        Dialog(report.Session.Title, summary + note, details: report.Warning);
+        if (report.Failed.Count == 0) return;
+        Failures.ItemsSource = report.Failed;
+        Failures.Visibility = Retry.Visibility = Visibility.Visible;
+    }
+
+    private async void RepairClick(object sender, RoutedEventArgs e)
+    {
+        if (_report == null) return;
+        var failed = (OpenResult)((Button)sender).DataContext;
+        if (failed.Item.IsProgram)
+        {
+            await PickReplacementAsync(failed);
+            return;
+        }
+        if (failed.Item.Kind == ItemKind.Folder)
+        {
+            var folder = new OpenFolderDialog { Title = "Укажите новое расположение папки" };
+            if (folder.ShowDialog(this) == true) Repair(failed, new(ItemKind.Folder, folder.FolderName));
+            return;
+        }
+
+        var file = new OpenFileDialog { Title = "Укажите новое расположение файла", DereferenceLinks = false };
+        if (file.ShowDialog(this) != true) return;
+        try
+        {
+            Repair(failed, SessionItem.FromPath(file.FileName));
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            ReportError(ex.Message);
+        }
+    }
+
+    internal Task PickReplacementAsync(OpenResult failed)
+    {
+        var report = _report!;
+        Dismiss(null, new RoutedEventArgs());
+        var editor = StartEdit(report.Session);
+        return editor.RepairProgramAsync(failed.Item, replacement =>
+        {
+            FinishEdit(false);
+            ShowReport(report);
+            if (replacement != null) Repair(failed, replacement);
+        });
+    }
+
+    internal void Repair(OpenResult failed, SessionItem replacement)
+    {
+        if (_report is not { } report || !report.Failed.Contains(failed)) return;
+        var items = report.Session.Items.ToArray();
+        int index = Array.FindIndex(items, row => ReferenceEquals(row, failed.Item));
+        if (index < 0) return;
+        var family = replacement.Kind == ItemKind.Application ? PackagePath.Family(replacement.Target) : null;
+        if (items.Any(replacement.Matches) || report.Opened.Any(item => replacement.Matches(item) ||
+            (family != null && item.Kind == ItemKind.PackagedApp &&
+             item.Target.StartsWith(family + "!", StringComparison.OrdinalIgnoreCase))))
+        {
+            ReportError("Этот элемент уже есть в сессии. Выберите другой.");
+            return;
+        }
+        items[index] = failed.Item.ReplaceWith(replacement);
+        try
+        {
+            report.Session = _store.Save(report.Session with { Items = items, Modified = DateTimeOffset.UtcNow });
+            report.Failed[report.Failed.IndexOf(failed)] = new(items[index], "Замена сохранена. Повторите запуск.");
+            report.Warning = "";
+            Reload();
+            ShowReport(report);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            ReportError($"Не удалось сохранить замену. {ex.Message}");
+        }
+    }
+
+    private void ReportError(string message)
+    {
+        ReportDetails.Text = message;
+        ReportDetails.Visibility = Visibility.Visible;
+    }
+}

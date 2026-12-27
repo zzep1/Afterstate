@@ -11,6 +11,14 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (FocusWindowCheck.HandleChild(args)) return 0;
+        if (args.Contains("--focus-window")) return FocusWindowCheck.Run();
+        if (args.Contains("--steam"))
+        {
+            var games = SteamGames.Installed();
+            Console.WriteLine($"Installed Steam games: {games.Length}");
+            return games.All(g => g.IsValid() && g.Kind == ItemKind.SteamGame) ? 0 : 1;
+        }
         if (ShortcutCheck.HandleChild(args)) return 0;
         // The shell integration test launches only this executable as a signal sender.
         if (Environment.GetEnvironmentVariable("AFTERSTATE_TEST_EVENT") is { } eventName)
@@ -26,7 +34,12 @@ internal static class Program
         {
             try
             {
-                await Exercise(args.FirstOrDefault(arg => arg != "--shell"));
+                var output = args.FirstOrDefault(arg => arg != "--shell");
+                SteamCheck.Run();
+                FocusCheck.Run();
+                await SteamPickerCheck.Run(output);
+                await LaunchCheck.Run(output);
+                await Exercise(output);
                 if (args.Contains("--shell"))
                 {
                     await CheckShell();
@@ -100,7 +113,7 @@ internal static class Program
             Click(view.Clear);
             await view.Resume(study);
             Assert(opened.SequenceEqual(["https://example.org/study"]), "Only valid path opened");
-            Assert(view.Message.Text.Contains(study.Note) && view.ReportDetails.Text.Contains("Пример.docx"), "Note and errors");
+            Assert(view.Message.Text.Contains(study.Note) && view.Failures.Items.Cast<OpenResult>().Single().Item.Name == "Пример.docx", "Note and errors");
             Render(view, output, "report");
             Click(view.Confirm);
 
@@ -245,7 +258,7 @@ internal static class Program
         view = new MainWindow(store, opened.Add);
         Render(view, null, "app-card");
         await view.Resume(original);
-        Assert(opened.SequenceEqual([chat]) && view.ReportDetails.Text.Contains(shortcut.Name),
+        Assert(opened.SequenceEqual([chat]) && view.Failures.Items.Cast<OpenResult>().Any(r => r.Item == shortcut),
             "Mixed session after restart reports unavailable shortcut");
         Click(view.Confirm);
 
@@ -279,7 +292,7 @@ internal static class Program
         store.Delete(edited);
     }
 
-    private static void Render(MainWindow view, string? output, string name, int width = 1080, int height = 800)
+    internal static void Render(MainWindow view, string? output, string name, int width = 1080, int height = 800)
     {
         var root = (FrameworkElement)view.Content;
         root.Measure(new Size(width, height));
@@ -295,8 +308,8 @@ internal static class Program
         encoder.Save(stream);
     }
 
-    private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-    private static void Assert(bool value, string name)
+    internal static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    internal static void Assert(bool value, string name)
     {
         if (!value) throw new Exception(name);
         Console.WriteLine($"PASS  {name}");

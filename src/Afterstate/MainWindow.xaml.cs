@@ -15,7 +15,7 @@ public partial class MainWindow : Window
     private List<SessionCard> _sessions = [];
     private bool _list;
     private int _columns;
-    private bool _busy;
+    private LaunchPanel? Settings => EditorSlot.Content as LaunchPanel;
     private Action? _confirm;
     private SessionEditor? Editor => EditorSlot.Content as SessionEditor;
 
@@ -135,44 +135,13 @@ public partial class MainWindow : Window
     private void EditClick(object sender, RoutedEventArgs e) => StartEdit(Selected(sender));
     private async void ResumeClick(object sender, RoutedEventArgs e) => await Resume(Selected(sender));
 
-    internal async Task Resume(Session session)
-    {
-        if (_busy) return;
-        _busy = true;
-        Pages.IsEnabled = false;
-        Mouse.OverrideCursor = Cursors.Wait;
-        try
-        {
-            var results = await Task.Run(() => SessionRunner.Run(session, _open, AppCatalog.Packages));
-            int success = results.Count(r => r.Success);
-            var errors = results.Where(r => !r.Success).Select(r => $"{r.Item.Name} — {r.Error}").ToList();
-            if (success > 0)
-            {
-                try
-                {
-                    _store.Save(session with { LastOpened = DateTimeOffset.UtcNow });
-                    Reload();
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-                {
-                    errors.Add($"Не удалось обновить дату запуска. {ex.Message}");
-                }
-            }
-            var note = string.IsNullOrEmpty(session.Note) ? "" : $"\n\n{session.Note}";
-            Dialog(session.Title, $"Запущено элементов — {success} из {results.Count}.{note}",
-                details: string.Join("\n", errors));
-        }
-        finally
-        {
-            _busy = false;
-            Mouse.OverrideCursor = null;
-            if (Overlay.Visibility != Visibility.Visible) Pages.IsEnabled = true;
-        }
-    }
-
     internal void Dialog(string title, string message, string action = "Готово", Action? confirm = null, string details = "")
     {
         _confirm = confirm;
+        Failures.ItemsSource = null;
+        Failures.Visibility = Retry.Visibility = Visibility.Collapsed;
+        DialogScroll.ScrollToTop();
+        Confirm.IsEnabled = true;
         Pages.IsEnabled = false;
         Overlay.Visibility = Visibility.Visible;
         DialogTitle.Text = title;
@@ -188,12 +157,15 @@ public partial class MainWindow : Window
     private void Dismiss(object? sender, RoutedEventArgs e)
     {
         _confirm = null;
+        _report = null;
+        Failures.ItemsSource = null;
         Pages.IsEnabled = true;
         Overlay.Visibility = Visibility.Collapsed;
     }
 
     private void ConfirmClick(object sender, RoutedEventArgs e)
     {
+        if (_running != null) { StopLaunch(); return; }
         var callback = _confirm;
         Dismiss(sender, e);
         callback?.Invoke();
@@ -206,10 +178,22 @@ public partial class MainWindow : Window
 
     private void OnKey(object sender, KeyEventArgs e)
     {
-        if (_busy) return;
+        if (_running != null)
+        {
+            if (e.Key == Key.Escape) { StopLaunch(); e.Handled = true; }
+            return;
+        }
         if (Overlay.Visibility == Visibility.Visible)
         {
             if (e.Key == Key.Escape) { Dismiss(sender, e); e.Handled = true; }
+            return;
+        }
+        if (Settings is { } settings)
+        {
+            if (e.Key == Key.Escape) settings.Back();
+            else if (e.Key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) _ = settings.SubmitAsync(false);
+            else return;
+            e.Handled = true;
             return;
         }
         if (e.Key == Key.Escape)
@@ -227,8 +211,8 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (_busy) e.Cancel = true;
-        else if (Editor is { Changed: true })
+        if (_running != null) { StopLaunch(); e.Cancel = true; }
+        else if (Editor is { Changed: true } || Settings is { Changed: true })
         {
             e.Cancel = true;
             Dialog("Закрыть Afterstate?", "Изменения в сессии не сохранены.", "Закрыть", () =>

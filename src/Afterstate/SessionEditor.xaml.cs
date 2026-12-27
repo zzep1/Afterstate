@@ -21,14 +21,18 @@ public partial class SessionEditor : UserControl
     private Guid? _preview;
     private SessionItem[]? _candidates;
     private SessionItem? _replacing;
+    private Action<SessionItem?>? _repair;
+    private bool _showingSteam;
     private int _loadId;
 
     internal Func<SessionItem[]> RunningPrograms { get; set; } = Desktop.Applications;
-    internal Func<SessionItem[]> InstalledPrograms { get; set; } = AppCatalog.Installed;
+    internal Func<SessionItem[]> InstalledPrograms { get; set; }
+    internal Func<SessionItem[]> SteamPrograms { get; set; } = SteamGames.Installed;
 
     internal SessionEditor(MainWindow owner, SessionStore store, Session? source)
     {
         _owner = owner;
+        InstalledPrograms = owner.InstalledPrograms;
         _store = store;
         _original = source ?? new Session();
         _items = [.. _original.Items];
@@ -82,7 +86,17 @@ public partial class SessionEditor : UserControl
 
     internal void AddPaths(IEnumerable<string> paths, bool programsOnly = false)
     {
-        var items = paths.Select(SessionItem.FromPath).ToArray();
+        SessionItem[] items;
+        try
+        {
+            items = paths.Select(SessionItem.FromPath).ToArray();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            Fail($"Не удалось добавить файлы. {ex.Message}");
+            return;
+        }
         if (_replacing != null)
         {
             if (items.Length == 1) PickProgram(items[0]);
@@ -91,7 +105,7 @@ public partial class SessionEditor : UserControl
         }
         if (programsOnly && items.Any(item => !item.IsProgram))
         {
-            Fail("Выберите программу .exe или ярлык .lnk.");
+            Fail("Выберите программу .exe, ярлык .lnk или ярлык Steam .url.");
             return;
         }
         EndPicker();
@@ -117,7 +131,7 @@ public partial class SessionEditor : UserControl
 
     private void PickFiles(bool programsOnly)
     {
-        const string programs = "Программы и ярлыки|*.exe;*.lnk";
+        const string programs = "Программы и ярлыки|*.exe;*.lnk;*.url";
         var dialog = new OpenFileDialog
         {
             Multiselect = _replacing == null,
@@ -142,7 +156,23 @@ public partial class SessionEditor : UserControl
     private async void ReplaceClick(object sender, RoutedEventArgs e) =>
         await OpenProgramsAsync(true, ((Entry)((Button)sender).DataContext).Item);
 
-    internal Task OpenProgramsAsync(bool installed, SessionItem? replace = null)
+    internal Task RepairProgramAsync(SessionItem failed, Action<SessionItem?> finish)
+    {
+        _repair = finish;
+        DeleteButton.Visibility = SaveButton.Visibility = Metadata.Visibility = Visibility.Collapsed;
+        Heading.Text = "Исправить запуск";
+        Grid.SetColumn(Picker, 0);
+        Grid.SetColumnSpan(Picker, 3);
+        return OpenProgramsAsync(true, failed);
+    }
+
+    internal Task OpenProgramsAsync(bool installed, SessionItem? replace = null) =>
+        replace?.Kind == ItemKind.SteamGame ? OpenSteamAsync(replace)
+            : ShowPickerAsync(installed ? InstalledButton : RunningButton, replace);
+
+    internal Task OpenSteamAsync(SessionItem? replace = null) => ShowPickerAsync(SteamButton, replace);
+
+    private Task ShowPickerAsync(Button source, SessionItem? replace)
     {
         _replacing = replace;
         Composition.Visibility = Visibility.Collapsed;
@@ -153,36 +183,41 @@ public partial class SessionEditor : UserControl
         ProgramQuery.Clear();
         EditorScroll.ScrollToTop();
         Dispatcher.InvokeAsync(() => ProgramQuery.Focus());
-        return LoadProgramsAsync(installed);
+        return LoadProgramsAsync(source);
     }
 
-    private async void SourceClick(object sender, RoutedEventArgs e) => await LoadProgramsAsync(sender == InstalledButton);
+    private async void SourceClick(object sender, RoutedEventArgs e) => await LoadProgramsAsync((Button)sender);
 
-    private async Task LoadProgramsAsync(bool installed)
+    private async Task LoadProgramsAsync(Button source)
     {
         // Ignore an older request if the user switches tabs or closes the picker.
         int request = ++_loadId;
         _candidates = null;
         Programs.ItemsSource = null;
         Error.Visibility = Visibility.Collapsed;
-        foreach (var button in new[] { RunningButton, InstalledButton })
+        _showingSteam = source == SteamButton;
+        ProgramQuery.Tag = _showingSteam ? "Поиск по названию или ID игры" : "Поиск по названию или пути";
+        foreach (var button in new[] { RunningButton, InstalledButton, SteamButton })
         {
-            bool selected = (button == InstalledButton) == installed;
+            bool selected = button == source;
             button.Background = selected ? (Brush)FindResource("Surface") : Brushes.Transparent;
             button.Foreground = (Brush)FindResource(selected ? "Nord" : "Quiet");
         }
 
-        ProgramsStatus.Text = installed ? "Загружаем меню «Пуск»…" : "Ищем открытые окна…";
+        var (load, status) = _showingSteam ? (SteamPrograms, "Ищем установленные игры Steam…")
+            : source == InstalledButton ? (InstalledPrograms, "Загружаем меню «Пуск»…")
+            : (RunningPrograms, "Ищем открытые окна…");
+        ProgramsStatus.Text = status;
         try
         {
-            var apps = await Task.Run(installed ? InstalledPrograms : RunningPrograms);
+            var apps = await Task.Run(load);
             if (request != _loadId) return;
             _candidates = apps.Where(app => app.IsProgram && app.IsValid())
                 .DistinctBy(app => app.Target, StringComparer.OrdinalIgnoreCase)
                 .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
             FilterPrograms();
         }
-        catch (Exception ex) when (ex is ExternalException or IOException or UnauthorizedAccessException
+        catch (Exception ex) when (ex is ExternalException or IOException or InvalidDataException or UnauthorizedAccessException
             or InvalidOperationException or ArgumentException or NotSupportedException or System.Security.SecurityException)
         {
             if (request == _loadId)
@@ -200,10 +235,14 @@ public partial class SessionEditor : UserControl
             (app.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              app.Target.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
         Programs.ItemsSource = new ObservableCollection<SessionItem>(available);
-        ProgramsStatus.Text = available.Length > 0
-            ? $"Доступно программ — {available.Length}   ·   Элементов в сессии — {_items.Count}"
-            : query.Length > 0 ? "Новых совпадений нет. Измените запрос."
-                : "Других доступных программ нет. Попробуйте выбрать вручную.";
+        ProgramsStatus.Text = available.Length switch
+        {
+            > 0 => $"Доступно {(_showingSteam ? "игр" : "программ")} — {available.Length}   ·   Элементов в сессии — {_items.Count}",
+            _ when _showingSteam && _candidates.Length == 0 => "Установленные игры Steam не найдены. Выберите ярлык Steam .url вручную.",
+            _ when query.Length > 0 => "Новых совпадений нет. Измените запрос.",
+            _ when _showingSteam => "Все найденные игры уже в сессии.",
+            _ => "Других доступных программ нет. Попробуйте выбрать вручную."
+        };
         (Programs.Template.FindName("ProgramScroll", Programs) as ScrollViewer)?.ScrollToTop();
     }
 
@@ -222,15 +261,22 @@ public partial class SessionEditor : UserControl
             ProgramsStatus.Text = $"В сессии — {_items.Count}. Добавлено «{item.Name}».";
             return;
         }
+        if (_repair != null)
+        {
+            _loadId++;
+            _repair(item);
+            return;
+        }
         int index = _items.IndexOf(_replacing);
         if (index < 0) { Fail("Исходный элемент не найден."); return; }
-        _items[index] = item;
+        _items[index] = _replacing.ReplaceWith(item);
         EndPicker();
     }
 
     private void EndPicker()
     {
         _loadId++;
+        if (_repair != null) { _repair(null); return; }
         _candidates = null;
         _replacing = null;
         Programs.ItemsSource = null;

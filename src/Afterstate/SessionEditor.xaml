@@ -8,6 +8,15 @@
             <Setter Property="Padding" Value="0,10"/>
             <Setter Property="Margin" Value="3,0"/>
         </Style>
+        <Style x:Key="ItemTarget" TargetType="TextBlock" BasedOn="{StaticResource Subtle}">
+            <Setter Property="FontWeight" Value="Regular"/>
+            <Setter Property="Text" Value="{Binding Target}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Kind}" Value="SteamGame">
+                    <Setter Property="Text" Value="{Binding Target, StringFormat='Steam · ID {0}'}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
     </UserControl.Resources>
     <Grid Margin="36,24,36,22" MaxWidth="1200">
         <Grid.RowDefinitions>
@@ -33,7 +42,7 @@
                     <ColumnDefinition Width="20"/>
                     <ColumnDefinition Width="1.25*"/>
                 </Grid.ColumnDefinitions>
-                <Border Style="{StaticResource Box}" Padding="21,20">
+                <Border x:Name="Metadata" Style="{StaticResource Box}" Padding="21,20">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
@@ -84,7 +93,7 @@
                                     <TextBlock Text="Программы" Margin="0,5,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Style="{StaticResource AddItem}" Click="FilesClick" ToolTip="Выбрать файлы, программы .exe и ярлыки .lnk">
+                            <Button Style="{StaticResource AddItem}" Click="FilesClick" ToolTip="Файлы, программы .exe, ярлыки .lnk и ярлыки Steam .url">
                                 <StackPanel>
                                     <Path Style="{StaticResource Icon}" Data="{StaticResource File}" Stroke="{StaticResource Nord}"/>
                                     <TextBlock Text="Файлы" Margin="0,5,0,0"/>
@@ -128,7 +137,7 @@
                                                         Visibility="{Binding Item.IsProgram, Converter={StaticResource VisibleIf}}"/>
                                                 <StackPanel ToolTip="{Binding Item.Target}">
                                                     <TextBlock Text="{Binding Item.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
-                                                    <TextBlock Text="{Binding Item.Target}" Style="{StaticResource Subtle}" Margin="0,3,0,0"/>
+                                                    <TextBlock DataContext="{Binding Item}" Style="{StaticResource ItemTarget}" Margin="0,3,0,0"/>
                                                 </StackPanel>
                                             </DockPanel>
                                         </Border>
@@ -148,11 +157,13 @@
                         </DockPanel>
                         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
                             <Button DockPanel.Dock="Right" Style="{StaticResource Plain}" Content="Вручную" Click="ManualClick"
-                                    ToolTip="Выбрать программу .exe или ярлык .lnk"/>
+                                    ToolTip="Программа .exe, ярлык .lnk или ярлык Steam .url"/>
                             <Button DockPanel.Dock="Left" x:Name="RunningButton" Style="{StaticResource Plain}"
                                     Content="Открытые" Click="SourceClick" Margin="0,0,4,0"/>
-                            <Button x:Name="InstalledButton" Style="{StaticResource Plain}" Content="Установленные"
-                                    Click="SourceClick" HorizontalAlignment="Left"/>
+                            <Button DockPanel.Dock="Left" x:Name="InstalledButton" Style="{StaticResource Plain}"
+                                    Content="Установленные" Click="SourceClick" Margin="0,0,4,0"/>
+                            <Button x:Name="SteamButton" Style="{StaticResource Plain}" Content="Steam"
+                                    Click="SourceClick" HorizontalAlignment="Left" ToolTip="Установленные игры Steam"/>
                         </DockPanel>
                         <TextBox DockPanel.Dock="Top" x:Name="ProgramQuery" Tag="Поиск по названию или пути"
                                  AutomationProperties.Name="Поиск программ" TextChanged="ProgramQueryChanged"/>
@@ -178,7 +189,7 @@
                                             <Path Style="{StaticResource Icon}" Data="{StaticResource Next}" DockPanel.Dock="Right" Stroke="{StaticResource Nord}"/>
                                             <StackPanel Margin="0,0,8,0">
                                                 <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                                                <TextBlock Text="{Binding Target}" Style="{StaticResource Subtle}" FontWeight="Regular"/>
+                                                <TextBlock Style="{StaticResource ItemTarget}"/>
                                             </StackPanel>
                                         </DockPanel>
                                     </Button>
