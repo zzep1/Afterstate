@@ -11,6 +11,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (ShortcutCheck.HandleChild(args)) return 0;
         // The shell integration test launches only this executable as a signal sender.
         if (Environment.GetEnvironmentVariable("AFTERSTATE_TEST_EVENT") is { } eventName)
         {
@@ -18,6 +19,7 @@ internal static class Program
             signal.Set();
             return 0;
         }
+        if (args.Contains("--catalog")) return CatalogCheck.Run(args);
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources = new ResourceDictionary { Source = new Uri("pack://application:,,,/Afterstate;component/Theme.xaml") };
         app.Dispatcher.InvokeAsync(async () =>
@@ -25,7 +27,11 @@ internal static class Program
             try
             {
                 await Exercise(args.FirstOrDefault(arg => arg != "--shell"));
-                if (args.Contains("--shell")) await CheckShell();
+                if (args.Contains("--shell"))
+                {
+                    await CheckShell();
+                    await ShortcutCheck.Run();
+                }
                 Console.WriteLine("Desktop checks passed");
                 app.Shutdown(0);
             }
@@ -119,6 +125,8 @@ internal static class Program
             Click(view.Confirm);
             Assert(store.Load().Sessions.Count == 0, "Confirm deletion");
 
+            await ExerciseProgramPicker(store, output);
+
             string[] names = ["Afterstate", "Подготовка к зачёту", "Вечер с друзьями", "Домашняя студия", "Новый проект", "Личные заметки"];
             string[] tags = ["Разработка", "Учёба", "Игры", "Музыка", "Разработка", ""];
             string[] notes = ["Оформить карточки", "Повторить вопросы 12–18", "Выбрать карту", "Дополнить плейлист", "Начать с описания", "Планы на неделю"];
@@ -168,6 +176,87 @@ internal static class Program
             Assert(view.Cards.Items.Count == 1, "Search covers offscreen rows");
         }
         finally { temp.Delete(true); }
+    }
+
+    private static async Task ExerciseProgramPicker(SessionStore store, string? output)
+    {
+        var opened = new List<SessionItem>();
+        var view = new MainWindow(store, opened.Add);
+        var editor = view.StartEdit();
+        editor.TitleField.Text = "Учебный проект";
+        editor.Note.Text = "Сверить список литературы";
+        var chat = new SessionItem(ItemKind.PackagedApp, "OpenAI.Codex_2p2nqsd0c76g0!App", "ChatGPT");
+        var calculator = new SessionItem(ItemKind.PackagedApp, "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Калькулятор");
+        var shortcut = new SessionItem(ItemKind.Shortcut, @"C:\Demo\Профиль.lnk");
+        var another = shortcut with { Target = @"D:\Demo\Профиль.lnk" };
+        var classic = new SessionItem(ItemKind.Application, @"C:\Demo\Editor.exe");
+        var generated = Enumerable.Range(1, 200).Select(i =>
+            new SessionItem(ItemKind.Shortcut, $@"C:\Demo\Приложение {i}.lnk"));
+        int reads = 0;
+        editor.RunningPrograms = () => [classic, chat];
+        editor.InstalledPrograms = () =>
+        {
+            reads++;
+            return [chat, chat with { DisplayName = "Duplicate" }, calculator, shortcut, another, .. generated];
+        };
+
+        await editor.OpenProgramsAsync(false);
+        Assert(reads == 0 && editor.Programs.Items.Count == 2, "Opening running apps defers Start catalog");
+        await editor.OpenProgramsAsync(true);
+        Render(view, output, "installed");
+        Render(view, output, "installed-small", 810, 560);
+        Assert(reads == 1 && editor.Programs.Items.Count == 204, "Same ID removed, two different shortcut paths retained");
+        editor.ProgramQuery.Text = "кАлЬ";
+        Assert(editor.Programs.Items.Cast<SessionItem>().Single() == calculator, "Filter by localized name");
+        editor.ProgramQuery.Text = "codex_";
+        Assert(editor.Programs.Items.Cast<SessionItem>().Single() == chat, "Filter by registered ID");
+        editor.PickProgram(chat);
+        Assert(editor.Programs.Items.Count == 0, "Program cannot be added twice");
+        await editor.OpenProgramsAsync(false);
+        Assert(editor.Programs.Items.Count == 1, "Exclude the same app from the other source");
+        editor.PickProgram(classic);
+        editor.Back();
+        editor.AddPaths([shortcut.Target], programsOnly: true);
+        editor.AddPaths([@"C:\Demo\Invalid.txt"], programsOnly: true);
+        Assert(editor.Error.Visibility == Visibility.Visible, "Manual program filter rejects documents");
+        editor.Save();
+        var original = store.Load().Sessions.Single();
+        Assert(original.Items.SequenceEqual([chat, classic, shortcut]), "Manual shortcut and picker persisted in order");
+        view = new MainWindow(store, opened.Add);
+        Render(view, null, "app-card");
+        await view.Resume(original);
+        Assert(opened.SequenceEqual([chat]) && view.ReportDetails.Text.Contains(shortcut.Name),
+            "Mixed session after restart reports unavailable shortcut");
+        Click(view.Confirm);
+
+        editor = view.StartEdit(original);
+        editor.InstalledPrograms = () => [calculator];
+        await editor.OpenProgramsAsync(true, classic);
+        editor.Back();
+        Assert(!editor.Changed && editor.SaveButton.IsEnabled, "Cancel replacement preserves session");
+        await editor.OpenProgramsAsync(true, classic);
+        editor.PickProgram(calculator);
+        Render(view, output, "replacement");
+        editor.Save();
+        var edited = store.Load().Sessions.Single();
+        Assert(edited.Items.SequenceEqual([chat, calculator, shortcut]) && edited.Note == original.Note,
+            "Replace in order, keep note and neighbors");
+
+        editor = view.StartEdit(edited);
+        editor.RunningPrograms = () => throw new UnauthorizedAccessException("Test");
+        await editor.OpenProgramsAsync(false);
+        Assert(editor.ProgramsStatus.Text.Contains("вручную"), "Source failure offers manual selection");
+        using var release = new ManualResetEventSlim();
+        editor.RunningPrograms = () => { release.Wait(TimeSpan.FromSeconds(4)); return [classic]; };
+        editor.InstalledPrograms = () => [another];
+        var slow = editor.OpenProgramsAsync(false);
+        await editor.OpenProgramsAsync(true);
+        release.Set();
+        await slow;
+        Assert(editor.Programs.Items.Cast<SessionItem>().Single() == another, "Late result cannot replace active source");
+        editor.Back();
+        editor.Back();
+        store.Delete(edited);
     }
 
     private static void Render(MainWindow view, string? output, string name, int width = 1080, int height = 800)

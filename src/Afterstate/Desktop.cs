@@ -1,10 +1,11 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows.Media.Imaging;
+using Microsoft.Win32.SafeHandles;
 using Afterstate.Core;
 
 namespace Afterstate;
@@ -13,6 +14,14 @@ internal static class Desktop
 {
     public static void Open(SessionItem item)
     {
+        if (item.Kind == ItemKind.Application && PackagePath.Family(item.Target) is { } family)
+            item = PackagePath.Resolve(family, AppCatalog.Packages());
+        if (item.Kind == ItemKind.PackagedApp)
+        {
+            PackagedApp.Activate(item.Target);
+            return;
+        }
+
         using var process = Process.Start(new ProcessStartInfo
         {
             FileName = item.Target,
@@ -25,7 +34,8 @@ internal static class Desktop
     public static SessionItem[] Applications()
     {
         var seen = new HashSet<int> { Environment.ProcessId };
-        var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var programs = new Dictionary<string, SessionItem>(StringComparer.OrdinalIgnoreCase);
+        var packages = new Lazy<SessionItem[]>(AppCatalog.Packages);
         EnumWindows((window, _) =>
         {
             if (!IsWindowVisible(window) || GetWindowTextLengthW(window) == 0 ||
@@ -35,23 +45,38 @@ internal static class Desktop
 
             GetWindowThreadProcessId(window, out int pid);
             if (pid <= 0 || !seen.Add(pid)) return true;
-            try
+            using var process = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+            if (process.IsInvalid) return true;
+            var buffer = new StringBuilder(1024);
+            var length = buffer.Capacity;
+            var path = QueryFullProcessImageNameW(process, 0, buffer, ref length) ? buffer.ToString() : "";
+            if (Path.GetFileNameWithoutExtension(path) is "ApplicationFrameHost" or "ShellExperienceHost"
+                or "TextInputHost" or "StartMenuExperienceHost" or "SearchHost" or "LockApp" or "SystemSettings")
+                return true;
+
+            var id = PackagedApp.IdForProcess(process);
+            if (id != null || PackagePath.Family(path) != null)
             {
-                using var process = Process.GetProcessById(pid);
-                if (process.ProcessName is "ApplicationFrameHost" or "ShellExperienceHost" or "TextInputHost"
-                    or "StartMenuExperienceHost" or "SearchHost" or "LockApp" or "SystemSettings")
-                    return true;
-                var path = process.MainModule?.FileName;
-                if (path != null && path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) paths.Add(path);
+                try
+                {
+                    var app = id == null ? null : packages.Value.FirstOrDefault(entry =>
+                        entry.Target.Equals(id, StringComparison.OrdinalIgnoreCase));
+                    if (app == null && PackagePath.Family(path) is { } family)
+                        app = PackagePath.Resolve(family, packages.Value);
+                    if (app != null) programs.TryAdd(app.Target, app);
+                }
+                catch (Exception ex) when (ex is ExternalException or IOException or InvalidOperationException
+                    or UnauthorizedAccessException)
+                {
+                    // A missing or ambiguous package can still be selected manually in Installed.
+                }
             }
-            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or ArgumentException or NotSupportedException)
-            {
-                // A window can disappear mid-enumeration or belong to an elevated process.
-            }
+            else if (path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                programs.TryAdd(path, new(ItemKind.Application, path));
             return true;
         }, 0);
 
-        return paths.Select(p => new SessionItem(ItemKind.Application, p))
+        return programs.Values
             .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
@@ -102,6 +127,12 @@ internal static class Desktop
         image.Freeze();
         return image;
     }
+
+    [DllImport("kernel32.dll")]
+    private static extern SafeProcessHandle OpenProcess(uint desiredAccess, bool inheritHandle, int processId);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, StringBuilder name, ref int length);
 
     private delegate bool WindowCallback(nint window, nint state);
 

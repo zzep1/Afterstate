@@ -1,4 +1,4 @@
-using System.ComponentModel;
+using System.Collections.ObjectModel;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,6 +19,12 @@ public partial class SessionEditor : UserControl
     private readonly List<SessionItem> _items;
     private byte[]? _capture;
     private Guid? _preview;
+    private SessionItem[]? _candidates;
+    private SessionItem? _replacing;
+    private int _loadId;
+
+    internal Func<SessionItem[]> RunningPrograms { get; set; } = Desktop.Applications;
+    internal Func<SessionItem[]> InstalledPrograms { get; set; } = AppCatalog.Installed;
 
     internal SessionEditor(MainWindow owner, SessionStore store, Session? source)
     {
@@ -55,11 +61,9 @@ public partial class SessionEditor : UserControl
     private void Refresh()
     {
         Error.Visibility = Visibility.Collapsed;
-        bool picking = Picker.Visibility == Visibility.Visible;
-        Empty.Visibility = !picking && _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ItemCount.Text = _items.Count.ToString();
-        Entries.Visibility = picking ? Visibility.Collapsed : Visibility.Visible;
-        Entries.ItemsSource = _items.Select(item => new Entry(item, (Geometry)FindResource(item.Kind.ToString()))).ToArray();
+        Entries.ItemsSource = _items.Select(item => new Entry(item, (Geometry)FindResource(item.IconKind.ToString()))).ToArray();
     }
 
     internal void Add(SessionItem item)
@@ -76,15 +80,22 @@ public partial class SessionEditor : UserControl
         Refresh();
     }
 
-    private void AddPaths(IEnumerable<string> paths)
+    internal void AddPaths(IEnumerable<string> paths, bool programsOnly = false)
     {
-        EndPicker();
-        foreach (var path in paths)
+        var items = paths.Select(SessionItem.FromPath).ToArray();
+        if (_replacing != null)
         {
-            var kind = Directory.Exists(path) ? ItemKind.Folder :
-                Path.GetExtension(path).Equals(".exe", StringComparison.OrdinalIgnoreCase) ? ItemKind.Application : ItemKind.File;
-            Add(new SessionItem(kind, path));
+            if (items.Length == 1) PickProgram(items[0]);
+            else Fail("Выберите одну программу или ярлык для замены.");
+            return;
         }
+        if (programsOnly && items.Any(item => !item.IsProgram))
+        {
+            Fail("Выберите программу .exe или ярлык .lnk.");
+            return;
+        }
+        EndPicker();
+        foreach (var item in items) Add(item);
     }
 
     private void OnDrag(object sender, DragEventArgs e)
@@ -101,15 +112,20 @@ public partial class SessionEditor : UserControl
         e.Handled = true;
     }
 
-    private void FilesClick(object sender, RoutedEventArgs e)
+    private void FilesClick(object sender, RoutedEventArgs e) => PickFiles(false);
+    private void ManualClick(object sender, RoutedEventArgs e) => PickFiles(true);
+
+    private void PickFiles(bool programsOnly)
     {
+        const string programs = "Программы и ярлыки|*.exe;*.lnk";
         var dialog = new OpenFileDialog
         {
-            Multiselect = true,
-            Title = "Добавить файлы или программы",
-            Filter = "Все файлы|*.*|Программы|*.exe"
+            Multiselect = _replacing == null,
+            DereferenceLinks = false,
+            Title = programsOnly ? "Выбрать программы и ярлыки" : "Добавить файлы",
+            Filter = programsOnly ? programs : $"Все файлы|*.*|{programs}"
         };
-        if (dialog.ShowDialog(_owner) == true) AddPaths(dialog.FileNames);
+        if (dialog.ShowDialog(_owner) == true) AddPaths(dialog.FileNames, programsOnly);
     }
 
     internal void PickFolders()
@@ -121,36 +137,106 @@ public partial class SessionEditor : UserControl
     private void FolderClick(object sender, RoutedEventArgs e) => PickFolders();
     private void ProgramsClick(object sender, RoutedEventArgs e) => ShowPrograms();
 
-    internal async void ShowPrograms()
+    internal async void ShowPrograms() => await OpenProgramsAsync(false);
+
+    private async void ReplaceClick(object sender, RoutedEventArgs e) =>
+        await OpenProgramsAsync(true, ((Entry)((Button)sender).DataContext).Item);
+
+    internal Task OpenProgramsAsync(bool installed, SessionItem? replace = null)
     {
+        _replacing = replace;
+        Composition.Visibility = Visibility.Collapsed;
         Picker.Visibility = Visibility.Visible;
-        Programs.ItemsSource = null;
-        ProgramsStatus.Text = "Ищем открытые окна…";
-        AppsButton.IsEnabled = false;
-        Refresh();
-        try
-        {
-            var running = await Task.Run(Desktop.Applications);
-            var available = running.Where(app => !_items.Any(app.Matches)).ToList();
-            Programs.ItemsSource = available;
-            ProgramsStatus.Text = available.Count > 0
-                ? "Добавьте нужные программы и нажмите «Готово»."
-                : "Других доступных окон нет. Для ручного выбора .exe нажмите «Файлы».";
-        }
-        catch (Win32Exception ex) { ProgramsStatus.Text = ex.Message; }
-        finally { AppsButton.IsEnabled = true; }
+        PickerTitle.Text = replace == null ? "Добавить программы" : $"Заменить «{replace.Name}»";
+        PickerAction.Content = replace == null ? "Готово" : "Отмена";
+        SaveButton.IsEnabled = replace == null;
+        ProgramQuery.Clear();
+        EditorScroll.ScrollToTop();
+        Dispatcher.InvokeAsync(() => ProgramQuery.Focus());
+        return LoadProgramsAsync(installed);
     }
 
-    private void SelectApp(object sender, RoutedEventArgs e)
+    private async void SourceClick(object sender, RoutedEventArgs e) => await LoadProgramsAsync(sender == InstalledButton);
+
+    private async Task LoadProgramsAsync(bool installed)
     {
-        var button = (Button)sender;
-        Add((SessionItem)button.DataContext);
-        button.IsEnabled = false;
+        // Ignore an older request if the user switches tabs or closes the picker.
+        int request = ++_loadId;
+        _candidates = null;
+        Programs.ItemsSource = null;
+        Error.Visibility = Visibility.Collapsed;
+        foreach (var button in new[] { RunningButton, InstalledButton })
+        {
+            bool selected = (button == InstalledButton) == installed;
+            button.Background = selected ? (Brush)FindResource("Surface") : Brushes.Transparent;
+            button.Foreground = (Brush)FindResource(selected ? "Nord" : "Quiet");
+        }
+
+        ProgramsStatus.Text = installed ? "Загружаем меню «Пуск»…" : "Ищем открытые окна…";
+        try
+        {
+            var apps = await Task.Run(installed ? InstalledPrograms : RunningPrograms);
+            if (request != _loadId) return;
+            _candidates = apps.Where(app => app.IsProgram && app.IsValid())
+                .DistinctBy(app => app.Target, StringComparer.OrdinalIgnoreCase)
+                .OrderBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+            FilterPrograms();
+        }
+        catch (Exception ex) when (ex is ExternalException or IOException or UnauthorizedAccessException
+            or InvalidOperationException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            if (request == _loadId)
+                ProgramsStatus.Text = $"Список недоступен. Попробуйте выбрать программу вручную. {ex.Message}";
+        }
+    }
+
+    private void ProgramQueryChanged(object sender, TextChangedEventArgs e) => FilterPrograms();
+
+    private void FilterPrograms()
+    {
+        if (_candidates == null) return;
+        var query = ProgramQuery.Text.Trim();
+        var available = _candidates.Where(app => !_items.Any(app.Matches) &&
+            (app.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+             app.Target.Contains(query, StringComparison.OrdinalIgnoreCase))).ToArray();
+        Programs.ItemsSource = new ObservableCollection<SessionItem>(available);
+        ProgramsStatus.Text = available.Length > 0
+            ? $"Доступно программ — {available.Length}   ·   Элементов в сессии — {_items.Count}"
+            : query.Length > 0 ? "Новых совпадений нет. Измените запрос."
+                : "Других доступных программ нет. Попробуйте выбрать вручную.";
+        (Programs.Template.FindName("ProgramScroll", Programs) as ScrollViewer)?.ScrollToTop();
+    }
+
+    private void SelectApp(object sender, RoutedEventArgs e) => PickProgram((SessionItem)((Button)sender).DataContext);
+
+    internal void PickProgram(SessionItem item)
+    {
+        if (!item.IsProgram || !item.IsValid()) { Fail("Выберите программу или ярлык."); return; }
+        if (_items.Any(item.Matches)) { Fail("Этот элемент уже добавлен."); return; }
+        if (_replacing == null)
+        {
+            _items.Add(item);
+            Refresh();
+            // Remove just this row so choosing several programs keeps the scroll position.
+            if (Programs.ItemsSource is ObservableCollection<SessionItem> rows) rows.Remove(item);
+            ProgramsStatus.Text = $"В сессии — {_items.Count}. Добавлено «{item.Name}».";
+            return;
+        }
+        int index = _items.IndexOf(_replacing);
+        if (index < 0) { Fail("Исходный элемент не найден."); return; }
+        _items[index] = item;
+        EndPicker();
     }
 
     private void EndPicker()
     {
+        _loadId++;
+        _candidates = null;
+        _replacing = null;
+        Programs.ItemsSource = null;
         Picker.Visibility = Visibility.Collapsed;
+        Composition.Visibility = Visibility.Visible;
+        SaveButton.IsEnabled = true;
         Refresh();
     }
 
@@ -247,6 +333,7 @@ public partial class SessionEditor : UserControl
 
     internal void Save()
     {
+        if (_replacing != null) return;
         if (!string.IsNullOrWhiteSpace(Address.Text) && !AddLink()) return;
         var draft = _original with
         {

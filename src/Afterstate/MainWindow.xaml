@@ -228,7 +228,7 @@
                         <DockPanel Grid.Row="2" Margin="0,4,0,14">
                             <Button Style="{StaticResource Plain}" Tag="{StaticResource Shield}" Click="InfoClick" Margin="-8,0,0,0"
                                     FontWeight="Regular" FontSize="13" Content="Данные хранятся на этом компьютере" ToolTip="О хранении данных"/>
-                            <TextBlock Text="Afterstate  /  v0.1.0" Style="{StaticResource Subtle}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                            <TextBlock Text="Afterstate  /  v0.2.0" Style="{StaticResource Subtle}" VerticalAlignment="Center" HorizontalAlignment="Right"/>
                         </DockPanel>
                     </Grid>
                     <ContentControl x:Name="EditorSlot" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>

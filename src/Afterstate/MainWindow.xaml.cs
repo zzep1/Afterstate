@@ -262,7 +262,7 @@ internal sealed class SessionCard(Session session, string? preview)
     public Session Value => session;
     public bool HasCategory => session.Category.Length > 0;
     public string Details => string.Join("\n", session.Items.Select(item => item.Name));
-    public IEnumerable<Geometry> Symbols => session.Items.Select(item => item.Kind).Distinct()
+    public IEnumerable<Geometry> Symbols => session.Items.Select(item => item.IconKind).Distinct()
         .Select(kind => (Geometry)Application.Current.FindResource(kind.ToString()));
 
     public string Summary
