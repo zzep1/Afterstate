@@ -88,7 +88,7 @@ public partial class MainWindow
     {
         if (_closed || Editor is { Capturing: true }) return;
         ShowFromTray();
-        if (_running != null || Overlay.Visibility == Visibility.Visible) return;
+        if (_running != null || Overlay.Visibility == Visibility.Visible || DetailSlot.Content != null) return;
         if (Quick is { } quick) _ = quick.ScanAsync();
         else if (EditorSlot.Content is HistoryPanel history) _ = QuickSaveAsync(history.Current);
         else if (EditorSlot.Content == null) _ = QuickSaveAsync();
@@ -103,7 +103,8 @@ public partial class MainWindow
         return true;
     }
 
-    private bool HasUnsavedChanges => Editor is { Changed: true } || Settings is { Changed: true } ||
+    private bool HasUnsavedChanges => DetailSlot.Content is IDraftPage { Changed: true } ||
+        Editor is { Changed: true } || Settings is { Changed: true } ||
         Quick is { Changed: true } || EditorSlot.Content is PreferencesPanel { Changed: true };
 
     internal void ExitApplication()
@@ -119,6 +120,7 @@ public partial class MainWindow
     protected override void OnClosed(EventArgs e)
     {
         _closed = true;
+        if (DetailSlot.Content is IDisposable disposable) disposable.Dispose();
         _desktop?.Dispose();
         base.OnClosed(e);
     }

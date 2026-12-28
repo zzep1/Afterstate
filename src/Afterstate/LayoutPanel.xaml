@@ -1,0 +1,125 @@
+<UserControl x:Class="Afterstate.LayoutPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <UserControl.Resources>
+        <Style x:Key="Preset" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Padding" Value="5,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Margin" Value="3,0"/>
+        </Style>
+        <Style x:Key="Number" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Margin" Value="0,6,0,0"/>
+            <Setter Property="MaxLength" Value="5"/>
+            <Setter Property="Padding" Value="9,5"/>
+            <Setter Property="MinHeight" Value="36"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid Margin="36,24,36,22" MaxWidth="1200">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,18">
+            <Button Content="Назад" Style="{StaticResource Plain}" Tag="{StaticResource Back}"
+                    Click="BackClick" ToolTip="Назад (Esc)" Margin="-7,0,18,0"/>
+            <Button x:Name="ReadButton" DockPanel.Dock="Right" Content="Запомнить открытые" Tag="{StaticResource Layout}"
+                    Click="ReadClick" ToolTip="Считать размеры и положение всех однозначно найденных окон"/>
+            <TextBlock Text="Расположение окон" Style="{StaticResource Title}"/>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="0.74*" MinWidth="214"/>
+                <ColumnDefinition Width="18"/>
+                <ColumnDefinition Width="1.55*"/>
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Box}" Padding="14,17,11,12">
+                <DockPanel>
+                    <TextBlock Style="{StaticResource Section}" Text="Программы" DockPanel.Dock="Top" Margin="4,0,0,12"/>
+                    <ListBox x:Name="Programs" Style="{StaticResource SideList}" SelectionChanged="Selected"
+                             AutomationProperties.Name="Положение окон программ">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel ToolTip="{Binding Item.Target}">
+                                    <TextBlock Text="{Binding Item.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Subtle}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Box}" Padding="18,12,12,12">
+                <ScrollViewer x:Name="RightPane" SizeChanged="PaneSizeChanged" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,6,4">
+                        <DockPanel Margin="0,0,0,9">
+                            <Button x:Name="ResetButton" Content="Сбросить" Style="{StaticResource Plain}"
+                                    DockPanel.Dock="Right" Click="ResetClick" Margin="5,0,-6,0"/>
+                            <TextBlock x:Name="Title" Style="{StaticResource Section}" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <WrapPanel x:Name="Screens" Margin="0,0,0,6"/>
+                        <Border Background="{StaticResource Ground}" CornerRadius="8" Padding="12" Margin="0,0,0,13">
+                            <Viewbox x:Name="Diagram" Stretch="Uniform" StretchDirection="Both" MaxHeight="245" MinHeight="90">
+                                <Canvas x:Name="Monitor" Width="560" Height="304" Background="{StaticResource Surface}" ClipToBounds="True">
+                                    <Canvas x:Name="Others" IsHitTestVisible="False"/>
+                                    <Border x:Name="WindowBox" BorderBrush="{StaticResource Nord}" BorderThickness="2"
+                                            Background="{StaticResource SelectedBackground}" CornerRadius="5"
+                                            ClipToBounds="True" Cursor="SizeAll" MouseLeftButtonDown="StartDrag"
+                                            MouseMove="Drag" MouseLeftButtonUp="EndDrag">
+                                        <Grid>
+                                            <TextBlock x:Name="Caption" Foreground="{StaticResource Nord}" FontSize="19" Padding="8,0"
+                                                       TextTrimming="CharacterEllipsis" TextAlignment="Center" VerticalAlignment="Center"/>
+                                            <Thumb Width="30" Height="30" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                                                   DragDelta="Resize" Cursor="SizeNWSE" ToolTip="Изменить размер">
+                                                <Thumb.Template>
+                                                    <ControlTemplate TargetType="Thumb">
+                                                        <Grid Background="Transparent">
+                                                            <Path Data="M11 24L24 11 M17 24L24 17" Stroke="{StaticResource Nord}" StrokeThickness="2"/>
+                                                        </Grid>
+                                                    </ControlTemplate>
+                                                </Thumb.Template>
+                                            </Thumb>
+                                        </Grid>
+                                    </Border>
+                                </Canvas>
+                            </Viewbox>
+                        </Border>
+                        <UniformGrid Rows="1" Margin="-3,0,-3,14">
+                            <Button x:Name="LeftButton" Style="{StaticResource Preset}" Content="Слева" Click="PresetClick"/>
+                            <Button x:Name="CenterButton" Style="{StaticResource Preset}" Content="По центру" Click="PresetClick"/>
+                            <Button x:Name="RightButton" Style="{StaticResource Preset}" Content="Справа" Click="PresetClick"/>
+                            <Button x:Name="MaxButton" Style="{StaticResource Preset}" Content="Развернуть" Click="PresetClick"/>
+                        </UniformGrid>
+                        <UniformGrid Rows="1" Margin="-4,0">
+                            <StackPanel Margin="4,0">
+                                <TextBlock Text="Ширина" Style="{StaticResource Subtle}"/>
+                                <TextBox x:Name="WidthField" Style="{StaticResource Number}" TextChanged="Typed" AutomationProperties.Name="Ширина окна"/>
+                            </StackPanel>
+                            <StackPanel Margin="4,0">
+                                <TextBlock Text="Высота" Style="{StaticResource Subtle}"/>
+                                <TextBox x:Name="HeightField" Style="{StaticResource Number}" TextChanged="Typed" AutomationProperties.Name="Высота окна"/>
+                            </StackPanel>
+                            <StackPanel Margin="4,0">
+                                <TextBlock Text="Слева" Style="{StaticResource Subtle}"/>
+                                <TextBox x:Name="XField" Style="{StaticResource Number}" TextChanged="Typed" AutomationProperties.Name="Отступ слева"/>
+                            </StackPanel>
+                            <StackPanel Margin="4,0">
+                                <TextBlock Text="Сверху" Style="{StaticResource Subtle}"/>
+                                <TextBox x:Name="YField" Style="{StaticResource Number}" TextChanged="Typed" AutomationProperties.Name="Отступ сверху"/>
+                            </StackPanel>
+                        </UniformGrid>
+                        <TextBlock x:Name="Hint" Style="{StaticResource Subtle}" Margin="0,13,0,0" TextWrapping="Wrap" LineHeight="19"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+        <TextBlock Grid.Row="2" x:Name="Notice" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,10,0,0" MaxHeight="49"/>
+        <DockPanel Grid.Row="3" Margin="0,17,0,0">
+            <Button x:Name="DoneButton" DockPanel.Dock="Right" Content="Готово" Tag="{StaticResource Check}"
+                    Style="{StaticResource Primary}" Click="DoneClick" ToolTip="Вернуться к сессии (Ctrl + S)"/>
+            <TextBlock VerticalAlignment="Center" Style="{StaticResource Subtle}" Margin="0,0,15,0" TextWrapping="Wrap"
+                       Text="Размеры в пикселях. После нажатия «Готово» сохраните сессию. Окна переместятся при её запуске."/>
+        </DockPanel>
+    </Grid>
+</UserControl>

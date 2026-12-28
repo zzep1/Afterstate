@@ -68,8 +68,17 @@ public partial class SessionEditor : UserControl
         Error.Visibility = Visibility.Collapsed;
         Empty.Visibility = _items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ItemCount.Text = _items.Count.ToString();
+        LayoutButton.Visibility = _items.Any(item => item.CanPosition) ? Visibility.Visible : Visibility.Collapsed;
         Entries.ItemsSource = _items.Select(item => new Entry(item, (Geometry)FindResource(item.IconKind.ToString()))).ToArray();
     }
+
+    private void LayoutClick(object sender, RoutedEventArgs e) =>
+        _owner.ShowLayouts(_items.ToArray(), items =>
+        {
+            _items.Clear();
+            _items.AddRange(items);
+            Refresh();
+        });
 
     internal void Add(SessionItem item)
     {

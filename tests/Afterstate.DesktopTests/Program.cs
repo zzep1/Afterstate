@@ -52,6 +52,7 @@ internal static class Program
                 FocusCheck.Run();
                 await PreferencesCheck.Run(output);
                 await WindowSessionCheck.Run(output);
+                await LayoutCheck.Run(output);
                 await QuickSaveCheck.Run(output);
                 await HistoryCheck.Run(output);
                 await SteamPickerCheck.Run(output);

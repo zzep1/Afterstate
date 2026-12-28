@@ -249,13 +249,14 @@
                         <DockPanel Grid.Row="2" Margin="0,4,0,14">
                             <Button Style="{StaticResource Plain}" Tag="{StaticResource Shield}" Click="InfoClick" Margin="-8,0,0,0"
                                     FontWeight="Regular" FontSize="13" Content="Данные хранятся на этом компьютере" ToolTip="О хранении данных"/>
-                            <TextBlock DockPanel.Dock="Right" Text="Afterstate  /  v0.4.0" Style="{StaticResource Subtle}"
+                            <TextBlock DockPanel.Dock="Right" Text="Afterstate  /  v0.5.0" Style="{StaticResource Subtle}"
                                        Margin="18,0,0,0" VerticalAlignment="Center"/>
                             <Button x:Name="PreferencesButton" Content="Настройки" Tag="{StaticResource Keyboard}" FontWeight="Regular"
                                     FontSize="13" Style="{StaticResource Plain}" HorizontalAlignment="Right" Click="PreferencesClick"/>
                         </DockPanel>
                     </Grid>
                     <ContentControl x:Name="EditorSlot" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                    <ContentControl x:Name="DetailSlot" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                 </Grid>
                 <Border x:Name="Overlay" Background="#B509090B" Visibility="Collapsed" Padding="20">
                     <Border Style="{StaticResource Box}" VerticalAlignment="Center" Width="526" Padding="24">

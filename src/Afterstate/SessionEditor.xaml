@@ -85,10 +85,12 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <StackPanel Orientation="Horizontal" Margin="0,0,0,17">
+                        <DockPanel Margin="0,-4,0,10">
+                            <Button x:Name="LayoutButton" DockPanel.Dock="Right" Content="Окна" Tag="{StaticResource Layout}"
+                                    Style="{StaticResource Plain}" Click="LayoutClick" ToolTip="Настроить размер и расположение окон"/>
                             <TextBlock Text="Состав сессии" Style="{StaticResource Section}"/>
                             <TextBlock x:Name="ItemCount" Style="{StaticResource Subtle}" VerticalAlignment="Center" Margin="9,3,0,0" FontSize="15"/>
-                        </StackPanel>
+                        </DockPanel>
                         <UniformGrid Grid.Row="1" Rows="1" Margin="-3,0">
                             <Button Style="{StaticResource AddItem}" x:Name="AppsButton" Click="ProgramsClick">
                                 <StackPanel>

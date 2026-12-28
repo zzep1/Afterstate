@@ -29,12 +29,14 @@
         <DockPanel>
             <Button Content="Назад" Tag="{StaticResource Back}" Style="{StaticResource Plain}" Click="BackClick"
                     ToolTip="Назад (Esc)" Margin="-7,0,18,0"/>
+            <Button x:Name="LayoutButton" Content="Окна" Tag="{StaticResource Layout}" DockPanel.Dock="Right"
+                    Click="LayoutClick" ToolTip="Запомнить или задать размеры и расположение окон" Margin="10,0,0,0"/>
             <TextBlock Text="Настройка запуска" Style="{StaticResource Title}"/>
             <TextBlock x:Name="SessionTitle" Style="{StaticResource Subtle}" FontSize="16"
-                       Margin="18,4,0,0" VerticalAlignment="Center"/>
+                       Margin="18,4,0,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
         </DockPanel>
         <TextBlock Grid.Row="1" x:Name="Hint" Style="{StaticResource Subtle}" Margin="0,8,0,16" TextWrapping="Wrap"
-                   Text="Если программа уже открыта, отметьте «Переключиться», чтобы перейти к её окну. Иначе она получит новый запрос запуска."/>
+                   Text="«Переключиться» вернёт открытое окно. Нажмите «Окна», чтобы задать размер и положение программ."/>
         <Border Grid.Row="2" Style="{StaticResource Box}" Padding="0,0,0,4">
             <Grid>
                 <Grid.RowDefinitions>

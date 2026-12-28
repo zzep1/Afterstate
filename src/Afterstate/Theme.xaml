@@ -32,6 +32,8 @@
     <Geometry x:Key="Shield">M10 2L17 5V9C17 14 13 16 10 18C7 16 3 14 3 9V5Z M7 10L9 12L13 8</Geometry>
     <Geometry x:Key="Info">M17.5 10A7.5 7.5 0 1 1 2.5 10A7.5 7.5 0 1 1 17.5 10 M10 9V14 M10 6V6.4</Geometry>
     <Geometry x:Key="Minimize">M4.5 10H15.5</Geometry>
+    <Geometry x:Key="Layout">M2 4H18V15H2Z M8 4V15 M7 18H13 M10 15V18</Geometry>
+    <Geometry x:Key="Tabs">M3 6H14V17H3Z M6 3H17V14 M3 9H14</Geometry>
     <Geometry x:Key="Maximize">M5 5H15V15H5Z</Geometry>
     <Geometry x:Key="Restore">M5 7H13V15H5Z M7 7V5H15V13H13</Geometry>
 

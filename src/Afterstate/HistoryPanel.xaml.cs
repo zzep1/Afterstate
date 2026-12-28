@@ -121,6 +121,8 @@ internal sealed record HistoryItem(SessionItem Item, Geometry Symbol)
     public string Options => string.Join("  ·  ", new[]
     {
         Item.DelaySeconds > 0 ? $"{Item.DelaySeconds} с" : null,
-        Item.FocusIfOpen ? "Переключиться" : null
+        Item.FocusIfOpen ? "Переключиться" : null,
+        Item.Layout?.SizeText(),
+        Item.Browser != TabBrowser.Default ? Item.Browser.ToString() : null
     }.Where(part => part != null));
 }

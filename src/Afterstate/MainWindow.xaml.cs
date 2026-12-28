@@ -8,6 +8,13 @@ using Afterstate.Core;
 
 namespace Afterstate;
 
+internal interface IDraftPage
+{
+    bool Changed { get; }
+    void Back();
+    void Accept();
+}
+
 public partial class MainWindow : Window
 {
     private readonly SessionStore _store;
@@ -116,6 +123,33 @@ public partial class MainWindow : Window
         EditorSlot.Visibility = Visibility.Visible;
     }
 
+    internal void ShowDetail(IDraftPage page)
+    {
+        if (DetailSlot.Content != null) return;
+        EditorSlot.Visibility = Visibility.Collapsed;
+        DetailSlot.Content = page;
+        DetailSlot.Visibility = Visibility.Visible;
+    }
+
+    internal void CloseDetail()
+    {
+        if (DetailSlot.Content is IDisposable disposable) disposable.Dispose();
+        DetailSlot.Visibility = Visibility.Collapsed;
+        DetailSlot.Content = null;
+        if (EditorSlot.Content != null) EditorSlot.Visibility = Visibility.Visible;
+    }
+
+    internal void ShowLayouts(SessionItem[] items, Action<SessionItem[]> apply)
+    {
+        if (Workspace == null || !items.Any(i => i.CanPosition)) return;
+        try { ShowDetail(new LayoutPanel(this, Workspace, items, apply)); }
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or InvalidDataException or
+            System.Runtime.InteropServices.ExternalException)
+        {
+            Dialog("Экраны недоступны", ex.Message);
+        }
+    }
+
     private void HistoryClick(object sender, RoutedEventArgs e) => ShowHistory(Selected(sender));
 
     internal void ShowHistory(Session session)
@@ -153,6 +187,7 @@ public partial class MainWindow : Window
 
     internal void FinishEdit(bool changed)
     {
+        CloseDetail();
         EditorSlot.Visibility = Visibility.Collapsed;
         EditorSlot.Content = null;
         Home.Visibility = Visibility.Visible;
@@ -228,6 +263,14 @@ public partial class MainWindow : Window
             return;
         }
         var key = e.Key == Key.System ? e.SystemKey : e.Key;
+        if (DetailSlot.Content is IDraftPage detail)
+        {
+            if (key == Key.Escape) detail.Back();
+            else if (key == Key.S && Keyboard.Modifiers == ModifierKeys.Control) detail.Accept();
+            else return;
+            e.Handled = true;
+            return;
+        }
         if (EditorSlot.Content is PreferencesPanel preferences)
         {
             e.Handled = preferences.HandleKey(key, Keyboard.Modifiers);

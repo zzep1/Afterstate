@@ -25,6 +25,7 @@ public partial class LaunchPanel : UserControl
         InitializeComponent();
         SessionTitle.Text = session.Title;
         SessionTitle.ToolTip = session.Title;
+        LayoutButton.Visibility = session.Items.Any(item => item.CanPosition) ? Visibility.Visible : Visibility.Collapsed;
         if (!session.Items.Any(item => item.CanFocus))
             Hint.Text = "Отметьте элементы для запуска. Перед каждым можно добавить паузу от 0 до 60 секунд.";
         foreach (var item in session.Items)
@@ -89,6 +90,12 @@ public partial class LaunchPanel : UserControl
         Move(index, index + offset);
     }
 
+    private void LayoutClick(object sender, RoutedEventArgs e) =>
+        _owner.ShowLayouts(_rows.Select(r => r.Item).ToArray(), items =>
+        {
+            for (int i = 0; i < items.Length; i++) _rows[i].SetLayout(items[i].Layout);
+        });
+
     private void UpClick(object sender, RoutedEventArgs e) => MoveRow(sender, -1);
     private void DownClick(object sender, RoutedEventArgs e) => MoveRow(sender, 1);
     private void AllClick(object sender, RoutedEventArgs e) => SelectAll(true);
@@ -141,9 +148,18 @@ public partial class LaunchPanel : UserControl
 
 internal sealed class LaunchRow(SessionItem item, Geometry symbol) : INotifyPropertyChanged
 {
-    public SessionItem Item { get; } = item;
+    public SessionItem Item { get; private set; } = item;
     public Geometry Symbol { get; } = symbol;
-    public string Detail => Item.Kind == ItemKind.SteamGame ? $"Steam · ID {Item.Target}" : Item.Target;
+    public string Detail => Item.Layout != null ? $"{Item.Layout.SizeText()}  ·  {Item.Target}"
+        : Item.Kind == ItemKind.SteamGame ? $"Steam · ID {Item.Target}" : Item.Target;
+
+    internal void SetLayout(WindowLayout? layout)
+    {
+        if (Item.Layout == layout) return;
+        Item = Item with { Layout = layout };
+        Notify(nameof(Item));
+        Notify(nameof(Detail));
+    }
     public bool CanMoveUp { get; private set; }
     public bool CanMoveDown { get; private set; }
 
