@@ -23,7 +23,7 @@ internal static class Desktop
             return (int)PackagedApp.Activate(item.Target);
         }
 
-        using var process = Process.Start(new ProcessStartInfo
+        using var process = Process.Start(item.Kind == ItemKind.Link ? BrowserLaunch.Request(item) : new ProcessStartInfo
         {
             FileName = item.Kind == ItemKind.SteamGame ? SteamAddress(item.Target) : item.Target,
             UseShellExecute = true,

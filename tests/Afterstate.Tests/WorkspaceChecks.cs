@@ -98,7 +98,8 @@ internal static class WorkspaceChecks
         });
         check("Manual tab import works without extension and preserves case-sensitive addresses", (_, _) =>
         {
-            var result = BrowserTabs.FromText(" https://example.org/A \r\nhttps://example.org/a\nbad\nhttps://example.org/A");
+            var result = BrowserTabs.FromText(" https://example.org/A \r\nhttps://example.org/a\nbad\nhttps://example.org/A", out var invalid);
+            Require(invalid.SequenceEqual(["bad"]));
             Require(result.Skipped == 2 && result.Items.Length == 2 && result.Items.All(t => t.Browser == TabBrowser.Default));
             Invalid(() => BrowserTabs.FromText(string.Join("\n", Enumerable.Repeat(site.Target, 101))));
         });

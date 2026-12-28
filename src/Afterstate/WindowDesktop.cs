@@ -79,7 +79,8 @@ internal sealed class WindowDesktop : IWindowDesktop
             if (item.Kind == ItemKind.Shortcut && File.Exists(item.Target))
                 return ShortcutTarget(item.Target);
             if (item.Kind == ItemKind.File) return Association(Path.GetExtension(item.Target));
-            if (item.Kind == ItemKind.Link) return Association(new Uri(item.Target).Scheme, protocol: true);
+            if (item.Kind == ItemKind.Link)
+                return BrowserLaunch.Find(item.Browser) ?? Association(new Uri(item.Target).Scheme, protocol: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalException or
             ArgumentException or InvalidOperationException or NotSupportedException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)

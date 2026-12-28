@@ -72,6 +72,13 @@ public partial class SessionEditor : UserControl
         Entries.ItemsSource = _items.Select(item => new Entry(item, (Geometry)FindResource(item.IconKind.ToString()))).ToArray();
     }
 
+    private void TabsClick(object sender, RoutedEventArgs e) =>
+        _owner.ShowTabs(_items.ToArray(), items =>
+        {
+            _items.AddRange(items);
+            Refresh();
+        });
+
     private void LayoutClick(object sender, RoutedEventArgs e) =>
         _owner.ShowLayouts(_items.ToArray(), items =>
         {

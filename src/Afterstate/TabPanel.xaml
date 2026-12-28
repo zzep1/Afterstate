@@ -1,0 +1,102 @@
+<UserControl x:Class="Afterstate.TabPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid Margin="36,24,36,22" MaxWidth="1200">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <DockPanel Margin="0,0,0,18">
+            <Button Content="Назад" Style="{StaticResource Plain}" Tag="{StaticResource Back}"
+                    Click="BackClick" ToolTip="Назад (Esc)" Margin="-7,0,18,0"/>
+            <TextBlock Text="Вкладки браузера" Style="{StaticResource Title}"/>
+        </DockPanel>
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="0.88*" MinWidth="296"/>
+                <ColumnDefinition Width="18"/>
+                <ColumnDefinition Width="1.32*"/>
+            </Grid.ColumnDefinitions>
+            <Border Style="{StaticResource Box}" Padding="18,16,10,14">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="0,0,8,0">
+                        <DockPanel>
+                            <Path Style="{StaticResource Icon}" Data="{StaticResource Tabs}" Stroke="{StaticResource Nord}" Margin="0,0,10,0"/>
+                            <TextBlock Text="Chrome и Edge" Style="{StaticResource Section}"/>
+                        </DockPanel>
+                        <TextBlock x:Name="Status" Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="0,10,0,12" LineHeight="19"/>
+                        <Button x:Name="ConnectButton" Content="Подключить расширение" Click="ConnectClick"/>
+                        <Button x:Name="HelpButton" Content="Как установить" Click="HelpClick" Visibility="Collapsed"/>
+                        <StackPanel x:Name="Help" Visibility="Collapsed">
+                            <TextBlock Style="{StaticResource Subtle}" Margin="0,12,0,6" LineHeight="19" TextWrapping="Wrap"
+                                       Text="1. Откройте chrome://extensions или edge://extensions и включите режим разработчика.&#10;&#10;2. Нажмите «Загрузить распакованное расширение» и выберите эту папку."/>
+                            <TextBox x:Name="ExtensionPath" AutomationProperties.Name="Папка расширения" IsReadOnly="True"
+                                     TextWrapping="Wrap" FontSize="13" Padding="8,6" GotKeyboardFocus="SelectPath"/>
+                            <Button Content="Открыть папку" Tag="{StaticResource Folder}" Margin="0,9,0,0" Click="FolderClick"/>
+                            <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" LineHeight="19" Margin="0,9,0,0"
+                                       Text="3. В нужном окне браузера нажмите на значок Afterstate и выберите страницы."/>
+                        </StackPanel>
+                        <Button x:Name="DisconnectButton" Content="Отключить" Foreground="{StaticResource Quiet}"
+                                Visibility="Collapsed" Style="{StaticResource Plain}" Margin="0,5,0,0" Click="DisconnectClick"/>
+                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Margin="0,19,0,18"/>
+                        <TextBlock Text="Вставить ссылки" Style="{StaticResource Section}"/>
+                        <TextBlock Text="По одному адресу на строку. Работает без расширения." Style="{StaticResource Subtle}"
+                                   TextWrapping="Wrap" LineHeight="19" Margin="0,7,0,10"/>
+                        <TextBox x:Name="Addresses" MinHeight="87" MaxHeight="152" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="524288"
+                                 VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto"
+                                 Tag="https://example.org" AutomationProperties.Name="Адреса вкладок"/>
+                        <Button x:Name="AddButton" Content="В список" Tag="{StaticResource Plus}" Margin="0,10,0,0" Click="AddClick"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+            <Border Grid.Column="2" Style="{StaticResource Box}" Padding="18,12,12,12">
+                <DockPanel>
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,3,7">
+                        <Button x:Name="SelectButton" Content="Снять выбор" DockPanel.Dock="Right" Style="{StaticResource Plain}"
+                                Click="SelectClick" Foreground="{StaticResource Nord}" FontSize="13"/>
+                        <TextBlock x:Name="Count" Style="{StaticResource Section}" FontSize="16"/>
+                    </DockPanel>
+                    <Grid>
+                        <StackPanel x:Name="Empty" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="12">
+                            <Path Data="{StaticResource Tabs}" Style="{StaticResource Icon}" Stroke="{StaticResource Nord}"
+                                  HorizontalAlignment="Center" Margin="0,0,0,11"/>
+                            <TextBlock Text="Здесь появятся вкладки" TextAlignment="Center" FontWeight="SemiBold" FontSize="16"/>
+                            <TextBlock Text="Передайте страницы из браузера&#10;или добавьте ссылки слева."
+                                       TextAlignment="Center" Style="{StaticResource Subtle}" Margin="0,7,0,0" LineHeight="20"/>
+                        </StackPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <ItemsControl x:Name="Pages">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,10,6,10">
+                                            <CheckBox ToolTip="{Binding Item.Target}" IsChecked="{Binding Selected,Mode=TwoWay}"
+                                                      AutomationProperties.Name="{Binding Item.Name}">
+                                                <DockPanel Margin="4,0,0,0">
+                                                    <TextBlock Text="{Binding Browser}" DockPanel.Dock="Right" Style="{StaticResource Subtle}"
+                                                               Margin="10,0,0,0" VerticalAlignment="Center"/>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Item.Name}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding Item.Target}" TextTrimming="CharacterEllipsis" Style="{StaticResource Subtle}" Margin="0,3,0,0"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </CheckBox>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+        <TextBlock Grid.Row="2" x:Name="Notice" TextWrapping="Wrap" Margin="0,10,0,0" MaxHeight="50" Visibility="Collapsed"/>
+        <DockPanel Grid.Row="3" Margin="0,17,0,0">
+            <Button x:Name="DoneButton" DockPanel.Dock="Right" Content="Добавить" Tag="{StaticResource Check}"
+                    Style="{StaticResource Primary}" Click="DoneClick" ToolTip="Добавить в черновик (Ctrl + S)"/>
+            <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,15,0"
+                       Text="Проверьте адреса перед сохранением. Они останутся в сессии и её истории. Вход на сайты и содержимое страниц не копируются."/>
+        </DockPanel>
+    </Grid>
+</UserControl>

@@ -35,6 +35,18 @@ internal static class Program
         {
             try
             {
+                if (args is ["--browser-fixture", var releasePath])
+                {
+                    await BrowserFixture.Run(releasePath);
+                    app.Shutdown(0);
+                    return;
+                }
+                if (args is ["--native-host", var path])
+                {
+                    await TabCheck.Host(path);
+                    app.Shutdown(0);
+                    return;
+                }
                 if (args.Contains("--workspace"))
                 {
                     await WorkspaceWindowCheck.Run();
@@ -53,6 +65,7 @@ internal static class Program
                 await PreferencesCheck.Run(output);
                 await WindowSessionCheck.Run(output);
                 await LayoutCheck.Run(output);
+                await TabCheck.Run(output);
                 await QuickSaveCheck.Run(output);
                 await HistoryCheck.Run(output);
                 await SteamPickerCheck.Run(output);

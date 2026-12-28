@@ -12,3 +12,4 @@ TestResults/
 .env.*
 Thumbs.db
 .DS_Store
+tests/browser/node_modules/

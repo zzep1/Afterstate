@@ -28,8 +28,9 @@ public partial class QuickSavePanel : UserControl
         private readonly string _original = note;
         public string Note = note;
         public Dictionary<string, bool> Choices { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<SessionItem> Tabs { get; } = [];
         public Dictionary<string, WindowLayout?> Layouts { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public bool Changed => Choices.Count > 0 || Note != _original || Layouts.Count > 0;
+        public bool Changed => Choices.Count > 0 || Note != _original || Layouts.Count > 0 || Tabs.Count > 0;
     }
 
     internal QuickSavePanel(MainWindow owner, SessionStore store, Session[] library, Session? target)
@@ -144,7 +145,7 @@ public partial class QuickSavePanel : UserControl
     private void Display()
     {
         var items = Target?.Items ?? [];
-        var manual = items.Where(row => !row.FromQuickSave).ToArray();
+        var manual = items.Where(row => !row.FromQuickSave).Concat(_draft.Tabs).ToArray();
         ManualSection.Visibility = manual.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         ManualCount.Text = $"Останутся в сессии — {manual.Length}";
         Manual.ItemsSource = manual.Select(item => new Entry(item, (Geometry)FindResource(item.IconKind.ToString()))).ToArray();
@@ -188,14 +189,14 @@ public partial class QuickSavePanel : UserControl
     {
         int selected = Rows.Count(row => row.Selected);
         int removed = Rows.Count(row => row.Item.FromQuickSave && !row.Selected);
-        int added = Rows.Count(row => !row.Item.FromQuickSave && row.Selected);
+        int added = Rows.Count(row => !row.Item.FromQuickSave && row.Selected) + _draft.Tabs.Count;
         int total = Manual.Items.Count + selected;
         ProgramCount.Text = $"Программы · {selected} из {Rows.Count}";
         SelectButton.Visibility = Rows.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         SelectButton.Content = selected == Rows.Count ? "Снять выбор" : "Выбрать все";
         SaveButton.IsEnabled = _running != null && total > 0;
         LayoutButton.IsEnabled = _running != null && (selected > 0 || Target?.Items.Any(i => !i.FromQuickSave && i.CanPosition) == true);
-        Summary.Text = total == 0 ? "Выберите хотя бы одну программу."
+        Summary.Text = total == 0 ? "Выберите программу или добавьте вкладки."
             : Target == null ? $"Элементов в новой сессии — {total}"
             : $"Всего — {total}     Добавится — {added}     Будет убрано — {removed}";
     }
@@ -213,8 +214,16 @@ public partial class QuickSavePanel : UserControl
     {
         var items = QuickSave.Merge(Target?.Items ?? [], Rows.Where(row => row.Selected).Select(row => row.Item));
         return items.Select(item => _draft.Layouts.TryGetValue(item.Target, out var layout)
-            ? item with { Layout = layout } : item).ToArray();
+            ? item with { Layout = layout } : item).Concat(_draft.Tabs).ToArray();
     }
+
+    private void TabsClick(object sender, RoutedEventArgs e) =>
+        _owner.ShowTabs(Compose(), items =>
+        {
+            _draft.Tabs.AddRange(items);
+            Display();
+            ContentScroll.ScrollToBottom();
+        });
 
     private void LayoutClick(object sender, RoutedEventArgs e) =>
         _owner.ShowLayouts(Compose(), items =>

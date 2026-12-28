@@ -12,7 +12,7 @@ permissions:
 jobs:
   verify:
     runs-on: windows-2025
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
@@ -25,6 +25,8 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Build
         run: dotnet build Afterstate.slnx -c Release
+      - name: Check the browser extension
+        run: node --test tests/browser/tabs.test.mjs
       - name: Check storage and launch behavior
         run: dotnet run --project tests/Afterstate.Tests -c Release --no-build
       - name: Exercise WPF and the Windows shell
@@ -40,3 +42,30 @@ jobs:
             $files | Format-Table Name, Length
             throw 'The portable build must contain only Afterstate.exe'
           }
+      - name: Smoke-test each package on a clean Windows desktop
+        run: |
+          foreach ($dir in 'Afterstate', 'portable') {
+            $exe = Get-Item "artifacts/$dir/Afterstate.exe"
+            $app = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -WindowStyle Hidden -PassThru
+            try {
+              $limit = [DateTime]::UtcNow.AddSeconds(35)
+              do {
+                Start-Sleep -Milliseconds 250
+                $app.Refresh()
+              } until ($app.HasExited -or $app.MainWindowHandle -ne 0 -or [DateTime]::UtcNow -gt $limit)
+              if ($app.HasExited -or $app.MainWindowTitle -ne 'Afterstate') { throw "No main window for $dir" }
+              $second = Start-Process -FilePath $exe.FullName -WorkingDirectory $exe.DirectoryName -WindowStyle Hidden -PassThru
+              if (!$second.WaitForExit(15000) -or $second.ExitCode -ne 0 -or $app.HasExited) { throw "Second instance failed for $dir" }
+              $app.Refresh()
+              Write-Output "PASS $dir started, reused its window, working set $([math]::Round($app.WorkingSet64 / 1MB, 1)) MiB"
+            } finally {
+              if (!$app.HasExited -and (!$app.CloseMainWindow() -or !$app.WaitForExit(15000))) { throw "Could not close $dir" }
+            }
+          }
+      - name: Exercise browser transfer and restoration with Chromium
+        run: |
+          npm ci --prefix tests/browser --ignore-scripts --no-audit --no-fund
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/browser/node_modules/playwright/cli.js install chromium --no-shell
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- --browser-fixture artifacts/portable/Afterstate.exe

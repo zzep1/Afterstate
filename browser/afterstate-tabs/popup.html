@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Вкладки · Afterstate</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.mjs"></script>
+</head>
+<body>
+  <header><img src="icon32.png" width="25" height="25" alt="">Afterstate</header>
+  <main>
+    <h1>Вкладки этого окна</h1>
+    <p>Откройте «Вкладки» в Afterstate и выберите страницы для сессии.</p>
+    <input id="filter" type="search" placeholder="Поиск по названию или адресу" aria-label="Поиск" autocomplete="off">
+    <div class="summary">
+      <span id="count" aria-live="polite"></span>
+      <button id="all" disabled>Выбрать все</button>
+    </div>
+    <section id="rows" aria-label="Открытые страницы"></section>
+    <p id="status" role="status">Ищем вкладки…</p>
+  </main>
+  <footer>
+    <label for="browser">Открывать в</label>
+    <select id="browser">
+      <option value="chrome">Chrome</option>
+      <option value="edge">Edge</option>
+    </select>
+    <button id="send" disabled>Передать</button>
+  </footer>
+</body>
+</html>

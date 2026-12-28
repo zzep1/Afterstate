@@ -16,6 +16,9 @@
             <Button DockPanel.Dock="Right" x:Name="LayoutButton" Content="Окна" Tag="{StaticResource Layout}"
                     Style="{StaticResource Plain}" Click="LayoutClick" Margin="0,0,6,0"
                     ToolTip="Запомнить или задать положение выбранных программ"/>
+            <Button DockPanel.Dock="Right" x:Name="TabsButton" Content="Вкладки" Tag="{StaticResource Tabs}"
+                    Style="{StaticResource Plain}" Click="TabsClick" Margin="0,0,6,0"
+                    ToolTip="Добавить выбранные страницы из браузера"/>
             <TextBlock Text="Быстрое сохранение" Style="{StaticResource Title}"/>
         </DockPanel>
         <TextBlock Grid.Row="1" x:Name="Error" Visibility="Collapsed" Foreground="{StaticResource Danger}"

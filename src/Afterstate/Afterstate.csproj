@@ -14,6 +14,9 @@
     <Using Include="System.IO" />
     <ProjectReference Include="../Afterstate.Core/Afterstate.Core.csproj" />
     <Resource Include="Assets/*.jpg" />
+    <BrowserFile Include="manifest.json;popup.html;popup.css;popup.mjs;tabs.mjs;icon16.png;icon32.png;icon48.png;icon128.png" />
+    <EmbeddedResource Include="@(BrowserFile->'../../browser/afterstate-tabs/%(Identity)')"
+                      LogicalName="Afterstate.Browser.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Afterstate.DesktopTests" />
   </ItemGroup>
 </Project>

@@ -34,15 +34,20 @@ public static class BrowserTabs
         catch (JsonException ex) { throw new InvalidDataException("Не удалось прочитать вкладки.", ex); }
     }
 
-    public static TabSelection FromText(string text)
+    public static TabSelection FromText(string text) => FromText(text, out _);
+
+    public static TabSelection FromText(string text, out string[] invalidLines)
     {
         if (text.Length > MaxBytes) throw new InvalidDataException("Список ссылок слишком большой.");
         var lines = text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (lines.Length > MaxTabs) throw new InvalidDataException("Добавьте до 100 страниц за один раз.");
-        return Collect(lines.Select(line => new Page(line, null, false)), TabBrowser.Default);
+        var invalid = new List<string>();
+        var result = Collect(lines.Select(line => new Page(line, null, false)), TabBrowser.Default, invalid);
+        invalidLines = invalid.ToArray();
+        return result;
     }
 
-    private static TabSelection Collect(IEnumerable<Page?> pages, TabBrowser browser)
+    private static TabSelection Collect(IEnumerable<Page?> pages, TabBrowser browser, List<string>? invalid = null)
     {
         var items = new List<SessionItem>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -52,12 +57,14 @@ public static class BrowserTabs
             if (page is not { Incognito: false, Url.Length: > 0 and <= MaxUrlLength } ||
                 !SessionItem.IsWebAddress(page.Url))
             {
+                if (page?.Url != null) invalid?.Add(page.Url);
                 skipped++;
                 continue;
             }
 
             var url = new Uri(page.Url).AbsoluteUri;
-            if (url.Length > MaxUrlLength || !seen.Add(url)) { skipped++; continue; }
+            if (url.Length > MaxUrlLength) { invalid?.Add(page.Url); skipped++; continue; }
+            if (!seen.Add(url)) { skipped++; continue; }
             string? title = page.Title?.Trim();
             if (string.IsNullOrEmpty(title) || title.Length > 300 || title.Any(char.IsControl)) title = null;
             items.Add(new(ItemKind.Link, url, title) { Browser = browser });

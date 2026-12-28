@@ -139,6 +139,15 @@ public partial class MainWindow : Window
         if (EditorSlot.Content != null) EditorSlot.Visibility = Visibility.Visible;
     }
 
+    internal BrowserSetup? TabSetup { get; init; }
+    internal string? TabPipe { get; init; }
+
+    internal void ShowTabs(SessionItem[] existing, Action<SessionItem[]> apply)
+    {
+        if (DetailSlot.Content == null)
+            ShowDetail(new TabPanel(this, TabSetup ?? BrowserSetup.Local(), TabPipe ?? TabBridge.PipeName, existing, apply));
+    }
+
     internal void ShowLayouts(SessionItem[] items, Action<SessionItem[]> apply)
     {
         if (Workspace == null || !items.Any(i => i.CanPosition)) return;
@@ -246,7 +255,7 @@ public partial class MainWindow : Window
 
     private void InfoClick(object sender, RoutedEventArgs e) =>
         Dialog("Локальная библиотека", "Записи и снимки находятся в папке\n" + App.DataPath +
-            "\n\nAfterstate хранит пути и веб-адреса. Содержимое файлов, вкладки браузера и несохранённые изменения не копируются." +
+            "\n\nAfterstate хранит пути и веб-адреса. Выбранные вкладки сохраняются как ссылки. Содержимое файлов и несохранённые изменения не копируются." +
             "\n\nПредыдущие составы, заметки и обложки хранятся в истории. Открыть или очистить её можно по значку часов на карточке." +
             $"\n\n{Options.Shortcut}    Быстрое сохранение\nCtrl + N    Новая сессия\nCtrl + F    Поиск\nCtrl + S    Сохранить\nEsc           Назад");
 

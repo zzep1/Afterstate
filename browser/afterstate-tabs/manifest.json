@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Afterstate — вкладки",
+  "version": "0.5.0",
+  "description": "Выберите страницы текущего окна для добавления в сессию Afterstate.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1A/96VojByo4WIGHJ71fzXjLEjC2QAmYTq+6OmgJrPaYZ6Yb6N7CkXH5NsgCjJXfrl+2Qp3UmSFwsJLrPT2lvX8CaQwOUhtgbVYJcCkmDpp36/r9dXwY84Q3sWF7j/nJv0Jru52fepvRi+M9KXwYsZ3nLg0Ybp9moDoi/17HgjqivqXWjvsxbEHUUyOtAslPPhOESzhIoTXMZ5ehtT1CLPWtMs0zYjMz/FyzLzvXiE/dfVNgX0dssKtStZmRfV1wL0wV4gY51C5TdCycWZVVT8DwWVJM3oIVAJ7TOi77wQ7a+JmLEaz4FdbAlnlOQUBA2569vKKRrvLKDm9+mgMOhQIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": [
+    "tabs",
+    "nativeMessaging"
+  ],
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "action": {
+    "default_title": "Добавить вкладки в Afterstate",
+    "default_popup": "popup.html"
+  }
+}

@@ -12,6 +12,19 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        if (e.Args.Length > 0 && e.Args[0].StartsWith("chrome-extension://", StringComparison.OrdinalIgnoreCase))
+        {
+            // The browser supplies the origin followed by its optional parent-window handle.
+            if (e.Args[0] != BrowserSetup.Origin || !Console.IsInputRedirected || !Console.IsOutputRedirected)
+            {
+                Shutdown(1);
+                return;
+            }
+            int result = TabBridge.ForwardAsync(e.Args[0], Console.OpenStandardInput(),
+                Console.OpenStandardOutput(), TabBridge.PipeName).GetAwaiter().GetResult();
+            Shutdown(result);
+            return;
+        }
         base.OnStartup(e);
         _instance = new InstanceSignal(@"Local\Afterstate.SessionLibrary");
         if (!_instance.First)
