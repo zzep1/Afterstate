@@ -161,6 +161,18 @@ internal static class WindowSessionCheck
             (fake, owner) = await Active(App("chrome"));
             await Switch(owner);
             Assert(fake.CloseRequests.Count == 0, "Opening a link protects the previous browser window");
+            (fake, owner) = await Active(App("chrome"));
+            var oldUrl = new SessionItem(ItemKind.File, Path.Combine(temp.FullName, "study.url"));
+            File.WriteAllText(oldUrl.Target, "[InternetShortcut]\nURL=" + link.Target);
+            var browser = owner.Begin(true);
+            var resolved = (await new SessionRunner(browser.Open).RunAsync([oldUrl])).Single();
+            await browser.FinishAsync(last with { Items = [oldUrl] }, [resolved.Resolved], resolved.Success, CancellationToken.None);
+            Assert(resolved.Resolved.Kind == ItemKind.Link && fake.CloseRequests.Count == 0,
+                "A legacy URL file protects the browser that handles the resolved web page");
+            (fake, owner) = await Active(App("steam"));
+            var game = new SessionItem(ItemKind.SteamGame, "440");
+            await owner.Begin(true).FinishAsync(last with { Items = [game] }, [game], true, CancellationToken.None);
+            Assert(fake.CloseRequests.Count == 0, "Opening a Steam game keeps the Steam client running");
             (fake, owner) = await Active();
             await owner.Begin(true).FinishAsync(next, [link], true, CancellationToken.None);
             Assert(fake.CloseRequests.Count == 0, "A shared application deselected for one run is protected");

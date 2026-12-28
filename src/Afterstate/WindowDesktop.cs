@@ -79,6 +79,7 @@ internal sealed class WindowDesktop : IWindowDesktop
             if (item.Kind == ItemKind.Shortcut && File.Exists(item.Target))
                 return ShortcutTarget(item.Target);
             if (item.Kind == ItemKind.File) return Association(Path.GetExtension(item.Target));
+            if (item.Kind == ItemKind.SteamGame) return Association("steam", protocol: true);
             if (item.Kind == ItemKind.Link)
                 return BrowserLaunch.Find(item.Browser) ?? Association(new Uri(item.Target).Scheme, protocol: true);
         }

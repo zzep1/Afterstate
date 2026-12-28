@@ -104,7 +104,7 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
             if (switching && !stop.IsCancellationRequested)
             {
                 if (complete && programs.All(i => Target(i) is { } target && Matches(visible, target).Length > 0))
-                    SwitchTo(session, programs, visible, messages, stop);
+                    SwitchTo(session, programs, opened, visible, messages, stop);
                 else if (owner._active != null && session.Id != owner._active)
                     messages.Add("Не все программы открылись. Окна предыдущей сессии оставлены на месте.");
             }
@@ -133,9 +133,11 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
             return visible;
         }
 
-        private void SwitchTo(Session session, SessionItem[] programs, AppWindow[] visible,
-            List<string> messages, CancellationToken stop)
+        private void SwitchTo(Session session, SessionItem[] programs, IReadOnlyList<SessionItem> opened,
+            AppWindow[] visible, List<string> messages, CancellationToken stop)
         {
+            // Older sessions can store .url files which resolve to web pages or Steam games only during launch.
+            var protectedItems = session.Items.Union(opened).ToArray();
             var keep = new List<Owned>();
             int requested = 0, skipped = 0;
             bool different = owner._active != session.Id;
@@ -150,7 +152,7 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
                     continue;
                 }
                 // A one-time unchecked program, an associated document or a tab can still use the old window.
-                if (session.Items.Any(item => Shared(prior, item))) continue;
+                if (protectedItems.Any(item => Shared(prior, item))) continue;
                 var current = Matches(system.Scan(), Target(prior.Source));
                 if (current.Length != 1 || current[0] != prior.Window || stop.IsCancellationRequested)
                 {
@@ -176,9 +178,14 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
         {
             var process = prior.Window.Process;
             if (prior.Source.Matches(incoming) || process.Matches(Target(incoming))) return true;
-            if (incoming.Kind != ItemKind.Link) return false;
-            return Path.GetFileName(process.Executable).ToLowerInvariant() is
-                "chrome.exe" or "msedge.exe" or "firefox.exe" or "browser.exe" or "brave.exe" or "opera.exe" or "vivaldi.exe";
+            var executable = Path.GetFileName(process.Executable).ToLowerInvariant();
+            return incoming.Kind switch
+            {
+                ItemKind.SteamGame => executable == "steam.exe",
+                ItemKind.Link => executable is "chrome.exe" or "msedge.exe" or "firefox.exe" or "browser.exe"
+                    or "brave.exe" or "opera.exe" or "vivaldi.exe",
+                _ => false
+            };
         }
     }
 }

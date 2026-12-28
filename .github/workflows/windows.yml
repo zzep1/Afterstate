@@ -31,6 +31,8 @@ jobs:
         run: dotnet run --project tests/Afterstate.Tests -c Release --no-build
       - name: Exercise WPF and the Windows shell
         run: dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- --shell
+      - name: Switch two temporary Windows apps and verify placement and close veto
+        run: dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- --workspace
       - name: Package the Windows desktop app
         run: dotnet publish src/Afterstate -c Release -r win-x64 --self-contained false -p:DebugType=None -o artifacts/Afterstate
       - name: Verify the standalone download
