@@ -13,7 +13,11 @@ public sealed partial class SessionStore
     private static readonly JsonSerializerOptions Format = new()
     {
         WriteIndented = true,
-        Converters = { new JsonStringEnumConverter<ItemKind>(allowIntegerValues: false) }
+        Converters =
+        {
+            new JsonStringEnumConverter<ItemKind>(allowIntegerValues: false),
+            new JsonStringEnumConverter<TabBrowser>(allowIntegerValues: false)
+        }
     };
 
     public SessionStore(string directory, int historyLimit = DefaultHistoryLimit,

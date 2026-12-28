@@ -20,6 +20,15 @@ public sealed record SessionItem(ItemKind Kind, string Target,
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool FromQuickSave { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public WindowLayout? Layout { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public TabBrowser Browser { get; init; }
+
+    [JsonIgnore]
+    public bool CanPosition => CanFocus || Kind == ItemKind.Shortcut;
+
     [JsonIgnore]
     public bool CanFocus => Kind is ItemKind.Application or ItemKind.PackagedApp;
 
@@ -29,14 +38,15 @@ public sealed record SessionItem(ItemKind Kind, string Target,
     public SessionItem ReplaceWith(SessionItem replacement) => replacement with
     {
         DelaySeconds = DelaySeconds,
-        FocusIfOpen = FocusIfOpen && replacement.CanFocus
+        FocusIfOpen = FocusIfOpen && replacement.CanFocus,
+        Layout = replacement.CanPosition ? Layout : null
     };
 
     [JsonIgnore]
     public ItemKind IconKind => IsProgram ? ItemKind.Application : Kind;
 
     [JsonIgnore]
-    public string Name => IsProgram && !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName : Kind switch
+    public string Name => (IsProgram || Kind == ItemKind.Link) && !string.IsNullOrWhiteSpace(DisplayName) ? DisplayName : Kind switch
     {
         ItemKind.Link => new Uri(Target).Host,
         ItemKind.Application or ItemKind.Shortcut => Path.GetFileNameWithoutExtension(Target),
@@ -74,6 +84,8 @@ public sealed record SessionItem(ItemKind Kind, string Target,
     public bool IsValid()
     {
         if (DelaySeconds is < 0 or > MaxDelay || ((FocusIfOpen || FromQuickSave) && !CanFocus)) return false;
+        if (Layout != null && (!CanPosition || !Layout.IsValid())) return false;
+        if (Browser != TabBrowser.Default && (Kind != ItemKind.Link || !Enum.IsDefined(Browser))) return false;
         if (Kind == ItemKind.SteamGame) return IsSteamId(Target);
         if (Kind == ItemKind.Link) return IsWebAddress(Target);
         if (Kind == ItemKind.PackagedApp) return IsPackagedId(Target);

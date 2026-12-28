@@ -245,6 +245,7 @@ try
         Assert(results.Single().Success && calls.SequenceEqual([file]));
     });
     HistoryChecks.Run(Check);
+    WorkspaceChecks.Run(Check);
     Console.WriteLine($"{passed} passed");
 }
 finally { root.Delete(recursive: true); }
