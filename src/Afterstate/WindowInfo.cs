@@ -38,11 +38,13 @@ internal readonly record struct WindowInfo(nint Frame, int FramePid, nint Conten
         return windows;
     }
 
+    // Window handles can be reused between enumeration and an operation.
+    public bool Current => IsVisibleApp(Frame) && BelongsTo(Frame, FramePid) &&
+        (Content == Frame || (IsChild(Frame, Content) && BelongsTo(Content, ProcessId)));
+
     public bool Activate()
     {
-        // Window handles can be reused between enumeration and activation.
-        if (!IsVisibleApp(Frame) || !BelongsTo(Frame, FramePid)) return false;
-        if (Content != Frame && (!IsChild(Frame, Content) || !BelongsTo(Content, ProcessId))) return false;
+        if (!Current) return false;
         if (IsIconic(Frame) && !ShowWindowAsync(Frame, 9 /* SW_RESTORE */)) return false;
         return GetForegroundWindow() == Frame || SetForegroundWindow(Frame);
     }

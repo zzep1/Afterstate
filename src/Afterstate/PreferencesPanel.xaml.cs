@@ -26,7 +26,8 @@ public partial class PreferencesPanel : UserControl
     {
         Shortcut = _shortcut,
         SystemWide = SystemWide.IsChecked == true,
-        KeepInTray = KeepInTray.IsChecked == true
+        KeepInTray = KeepInTray.IsChecked == true,
+        ClosePrevious = ClosePrevious.IsChecked == true
     };
     internal bool Changed => Draft != _owner.Options;
 
@@ -35,6 +36,7 @@ public partial class PreferencesPanel : UserControl
         _shortcut = options.Shortcut;
         SystemWide.IsChecked = options.SystemWide;
         KeepInTray.IsChecked = options.KeepInTray;
+        ClosePrevious.IsChecked = options.ClosePrevious;
         Recording(false);
         Error.Visibility = Visibility.Collapsed;
     }

@@ -8,6 +8,7 @@ namespace Afterstate;
 public partial class MainWindow
 {
     internal Func<SessionItem[]> InstalledPrograms { get; set; } = AppCatalog.Installed;
+    internal WindowSessions? Workspace { get; init; }
     private CancellationTokenSource? _running;
     private LaunchReport? _report;
 
@@ -19,6 +20,9 @@ public partial class MainWindow
         public List<OpenResult> Failed = [];
         public List<SessionItem> Opened = [];
         public bool Stopped;
+        public bool Interrupted;
+        public WindowSessions.Batch? Windows;
+        public string WindowDetails = "";
         public string Warning = "";
     }
 
@@ -64,9 +68,14 @@ public partial class MainWindow
             var wait = item.DelaySeconds == 0 ? "" : $"  ·  Пауза {item.DelaySeconds} с";
             Message.Text = $"{++current} из {selected.Length}  ·  {item.Name}{wait}";
         });
-        var runner = new SessionRunner(_open)
+        bool switching = Options.ClosePrevious && !report.ReadOnly;
+        if (switching || selected.Any(item => item.Layout != null))
+            report.Windows ??= Workspace?.Begin(switching);
+        var batch = report.Windows;
+        var runner = new SessionRunner(batch == null ? _open : batch.Open)
         {
             ReadPackages = AppCatalog.Packages,
+            TryReuse = item => batch?.Reuse(item) == true,
             TryFocus = Desktop.TryFocus,
             PreviouslyOpened = report.Opened
         };
@@ -74,6 +83,7 @@ public partial class MainWindow
         {
             var results = await Task.Run(() => runner.RunAsync(selected, stop.Token, progress));
             report.Stopped = stop.IsCancellationRequested;
+            report.Interrupted |= report.Stopped;
             // Keep untouched failures if a retry was interrupted during a delay.
             var pending = report.Stopped
                 ? report.Failed.Where(f => !results.Any(r => ReferenceEquals(r.Item, f.Item)))
@@ -81,6 +91,22 @@ public partial class MainWindow
             report.Failed = [.. results.Where(r => !r.Success), .. pending];
             int completed = results.Count(r => r.Success);
             report.Opened.AddRange(results.Where(r => r.Success).Select(r => r.Resolved));
+            if (batch != null && !report.Stopped && completed > 0)
+            {
+                Message.Text = "Проверяем окна программ…";
+                try
+                {
+                    report.WindowDetails = await Task.Run(() => batch.FinishAsync(report.Session, report.Opened,
+                        !report.Interrupted && report.Failed.Count == 0, stop.Token));
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or
+                    UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException or InvalidDataException)
+                {
+                    report.WindowDetails = "Не удалось настроить окна. " + ex.Message;
+                }
+                report.Stopped = stop.IsCancellationRequested;
+                report.Interrupted |= report.Stopped;
+            }
             if (completed > 0 && !report.ReadOnly)
             {
                 try
@@ -115,6 +141,7 @@ public partial class MainWindow
         var summary = report.Stopped ? "Запуск остановлен. " : "";
         summary += $"Открыто — {report.Opened.Count}.";
         if (report.Failed.Count > 0) summary += $" Ошибок — {report.Failed.Count}.";
+        if (report.WindowDetails.Length > 0) summary += "\n" + report.WindowDetails;
         Dialog(report.Title, summary + note, details: report.Warning);
         if (report.Failed.Count == 0) return;
         Failures.ItemsSource = report.ReadOnly

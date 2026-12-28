@@ -15,7 +15,7 @@ internal static class PreferencesCheck
             var data = new PreferenceStore(temp.FullName);
             var store = new SessionStore(Path.Combine(temp.FullName, "Sessions"));
             var view = new MainWindow(store, _ => throw new Exception("Unexpected launch"), data);
-            Assert(view.Options == new Preferences() && !view.Options.SystemWide && !view.Options.KeepInTray &&
+            Assert(view.Options == new Preferences() && !view.Options.SystemWide && !view.Options.KeepInTray && !view.Options.ClosePrevious &&
                 !File.Exists(Path.Combine(temp.FullName, "settings.json")), "First run uses only local hotkeys and creates no preferences");
             Click(view.PreferencesButton);
             var panel = (PreferencesPanel)view.EditorSlot.Content;
@@ -32,13 +32,15 @@ internal static class PreferencesCheck
             panel.HandleKey(chord.Key, chord.Modifiers);
             Assert(panel.Changed && panel.RecordButton.Content.ToString() == "Ctrl + Alt + F8",
                 "Settings capture a different modifier pair and function key");
+            panel.ClosePrevious.IsChecked = true;
             panel.HandleKey(Key.S, ModifierKeys.Control);
+            Assert(data.Read().ClosePrevious && view.Options.ClosePrevious, "Closing previous sessions requires explicit opt-in");
             Assert(data.Read().Shortcut == chord && view.Options.Shortcut == chord &&
                 view.LibraryQuick.ToolTip.ToString() == chord.ToString() && store.Load().Skipped.Count == 0,
                 "Settings persist separately from the library and update shortcut hints");
 
             view = new MainWindow(store, _ => { }, data);
-            Assert(view.Options.Shortcut == chord, "A new instance reads the persisted chord");
+            Assert(view.Options.Shortcut == chord && view.Options.ClosePrevious, "A new instance reads the persisted chord and switch setting");
             Click(view.PreferencesButton);
             panel = (PreferencesPanel)view.EditorSlot.Content;
             Click(panel.DefaultButton);

@@ -12,14 +12,15 @@ namespace Afterstate;
 
 internal static class Desktop
 {
-    public static void Open(SessionItem item)
+    public static void Open(SessionItem item) => Start(item);
+
+    internal static int? Start(SessionItem item)
     {
         if (item.Kind == ItemKind.File && InternetShortcut.IsShortcut(item.Target))
             throw new InvalidDataException("Сначала проверьте тип интернет-ярлыка.");
         if (item.Kind == ItemKind.PackagedApp)
         {
-            PackagedApp.Activate(item.Target);
-            return;
+            return (int)PackagedApp.Activate(item.Target);
         }
 
         using var process = Process.Start(new ProcessStartInfo
@@ -28,6 +29,7 @@ internal static class Desktop
             UseShellExecute = true,
             ErrorDialog = false
         });
+        return process?.Id;
     }
 
     internal static string SteamAddress(string id) => SessionItem.IsSteamId(id)
@@ -114,6 +116,20 @@ internal static class Desktop
             return null;
         }
     }
+
+    internal static WindowProcess? Inspect(int pid)
+    {
+        using var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, pid);
+        if (handle.IsInvalid || !GetProcessTimes(handle, out long started, out _, out _, out _)) return null;
+        var path = new StringBuilder(2048);
+        var length = path.Capacity;
+        if (!QueryFullProcessImageNameW(handle, 0, path, ref length)) return null;
+        return new(pid, started, path.ToString(), PackagedApp.IdForProcess(handle));
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool GetProcessTimes(SafeProcessHandle process, out long created,
+        out long exited, out long kernelTime, out long userTime);
 
     public static byte[] CapturePrimaryScreen()
     {

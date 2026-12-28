@@ -14,6 +14,7 @@ public sealed class SessionRunner(Action<SessionItem> open)
 {
     public IReadOnlyList<SessionItem> PreviouslyOpened { get; init; } = [];
     public Func<SessionItem[]> ReadPackages { get; init; } = () => [];
+    public Func<SessionItem, bool> TryReuse { get; init; } = _ => false;
     public Func<SessionItem, bool> TryFocus { get; init; } = _ => false;
     public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
 
@@ -49,7 +50,7 @@ public sealed class SessionRunner(Action<SessionItem> open)
                 if (UniqueApp(resolved) && !activated.Add(resolved.Target)) continue;
 
                 stop.ThrowIfCancellationRequested();
-                if (!item.FocusIfOpen || !TryFocus(resolved))
+                if (!TryReuse(resolved) && (!item.FocusIfOpen || !TryFocus(resolved)))
                 {
                     stop.ThrowIfCancellationRequested();
                     open(resolved);
@@ -78,7 +79,7 @@ public sealed class SessionRunner(Action<SessionItem> open)
         if (item.Kind == ItemKind.Application)
         {
             if (PackagePath.Family(item.Target) is { } family)
-                return PackagePath.Resolve(family, packages.Value);
+                return item.ReplaceWith(PackagePath.Resolve(family, packages.Value));
             if (!File.Exists(item.Target))
                 throw new FileNotFoundException("Программа недоступна.");
         }

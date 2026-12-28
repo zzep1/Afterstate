@@ -36,6 +36,14 @@
                 </Border>
                 <Border Style="{StaticResource Box}" Padding="21,18" Margin="0,14,0,0">
                     <StackPanel>
+                        <TextBlock Text="Переключение сессий" Style="{StaticResource Section}" Margin="0,0,0,9"/>
+                        <CheckBox x:Name="ClosePrevious" Content="Закрывать программы предыдущей сессии"/>
+                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="27,0,0,2" LineHeight="19"
+                                   Text="После успешного перехода Afterstate попросит закрыться только те окна, которые сам запустил. Общие и открытые вручную окна останутся. Программы могут запросить сохранение. После выхода из Afterstate список окон сбрасывается."/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Box}" Padding="21,18" Margin="0,14,0,0">
+                    <StackPanel>
                         <TextBlock Text="Фоновый режим" Style="{StaticResource Section}" Margin="0,0,0,9"/>
                         <CheckBox x:Name="KeepInTray" Content="При закрытии оставлять Afterstate в трее"/>
                         <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="27,0,0,2"

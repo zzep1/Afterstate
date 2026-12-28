@@ -11,6 +11,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (WorkspaceWindowCheck.Child()) return 0;
         if (FocusWindowCheck.HandleChild(args)) return 0;
         if (args.Contains("--focus-window")) return FocusWindowCheck.Run();
         if (args.Contains("--steam"))
@@ -34,6 +35,12 @@ internal static class Program
         {
             try
             {
+                if (args.Contains("--workspace"))
+                {
+                    await WorkspaceWindowCheck.Run();
+                    app.Shutdown(0);
+                    return;
+                }
                 if (args.Contains("--controls"))
                 {
                     await DesktopControlCheck.Run();
@@ -44,6 +51,7 @@ internal static class Program
                 SteamCheck.Run();
                 FocusCheck.Run();
                 await PreferencesCheck.Run(output);
+                await WindowSessionCheck.Run(output);
                 await QuickSaveCheck.Run(output);
                 await HistoryCheck.Run(output);
                 await SteamPickerCheck.Run(output);

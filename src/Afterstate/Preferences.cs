@@ -27,6 +27,7 @@ internal sealed record Preferences
     public QuickShortcut Shortcut { get; init; } = QuickShortcut.Default;
     public bool SystemWide { get; init; }
     public bool KeepInTray { get; init; }
+    public bool ClosePrevious { get; init; }
 }
 
 internal sealed class PreferenceStore(string folder)

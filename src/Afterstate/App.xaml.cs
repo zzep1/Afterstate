@@ -22,7 +22,10 @@ public partial class App : Application
             return;
         }
 
-        var window = new MainWindow(new SessionStore(DataPath), Desktop.Open, new PreferenceStore(Root));
+        var window = new MainWindow(new SessionStore(DataPath), Desktop.Open, new PreferenceStore(Root))
+        {
+            Workspace = new WindowSessions(new WindowDesktop())
+        };
         MainWindow = window;
         _instance.Listen(() => Dispatcher.InvokeAsync(window.ShowFromTray));
         window.Show();

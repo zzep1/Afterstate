@@ -64,6 +64,7 @@ public partial class MainWindow
         else if (next.SystemWide || next.KeepInTray)
             throw new InvalidOperationException("Сначала откройте окно приложения.");
         else Save();
+        if (!next.ClosePrevious) Workspace?.Forget();
         Options = next;
         UpdateShortcutHint();
         if (_preferenceWarning != null)
