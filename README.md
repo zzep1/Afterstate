@@ -13,9 +13,15 @@ Afterstate сохраняет рабочие сессии в Windows. Собер
 
 ![Галерея Afterstate 0.5.0 с шестью демонстрационными сессиями](docs/gallery.png)
 
-## Предварительная версия 0.6.0
+## Предварительная версия 0.6.1
 
 Кнопка скачивания выше ведёт на последний стабильный выпуск. Для проверки изменений из Pull Request откройте успешный запуск **Windows** на вкладке **Actions**. В разделе **Artifacts** скачайте **Afterstate-win-x64**, распакуйте архив и запустите `Afterstate.exe`. Для загрузки войдите в GitHub. В **Afterstate-previews** собраны снимки нового интерфейса с демонстрационными сессиями. Оба архива доступны 14 дней после сборки.
+
+### Исправление переключения сессий в 0.6.1
+
+Включите **Закрывать программы предыдущей сессии** до первого запуска. Если окно программы не успело появиться за время ожидания, Afterstate запомнит подтверждённый процесс и проверит его снова при следующем переходе. Например, если в обеих сессиях есть одни и те же программы, а во второй вместо редактора добавлен ZIP-архив, Afterstate откроет архив и попросит редактор закрыться. Общая фоновая программа без окна сама по себе больше не блокирует такой переход.
+
+Запрос на закрытие отправляется только после успешного запуска. Если новую программу не удалось распознать или переход был остановлен, прежние окна останутся на месте. Afterstate не закрывает чужие окна и не выбирает между несколькими окнами одного приложения. Если программа ждёт подтверждения выхода, проверьте её диалог. При запуске из трея причину пропуска можно посмотреть через **Открыть отчёт**.
 
 ### Запуск из трея
 
@@ -198,8 +204,8 @@ dotnet publish src/Afterstate -c Release -r win-x64 --self-contained true -p:Pub
 Собрать компактный архив для компьютера с установленным .NET Desktop Runtime 10 можно так.
 
 ```powershell
-dotnet publish src/Afterstate -c Release -r win-x64 --self-contained false -p:DebugType=None -o artifacts/Afterstate-v0.6.0-preview
-Compress-Archive -Path artifacts/Afterstate-v0.6.0-preview/* -DestinationPath artifacts/Afterstate-v0.6.0-preview-win-x64.zip -Force
+dotnet publish src/Afterstate -c Release -r win-x64 --self-contained false -p:DebugType=None -o artifacts/Afterstate-v0.6.1-preview
+Compress-Archive -Path artifacts/Afterstate-v0.6.1-preview/* -DestinationPath artifacts/Afterstate-v0.6.1-preview-win-x64.zip -Force
 ```
 
 В [Afterstate.Core](src/Afterstate.Core) находятся проверка данных, хранилище и логика запуска. В [Afterstate](src/Afterstate) — интерфейс WPF и интеграция с Windows. В [browser/afterstate-tabs](browser/afterstate-tabs) находятся файлы расширения. [План версии 0.5](docs/execplan-v0.5.md) описывает решения и проверки. Дальнейшие задачи собраны в [плане развития](docs/ROADMAP.md).

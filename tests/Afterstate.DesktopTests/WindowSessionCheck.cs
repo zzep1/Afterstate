@@ -235,6 +235,58 @@ internal static class WindowSessionCheck
             await view.LaunchFromTrayAsync(sessionB.Id);
             Assert(fake.CloseRequests.SequenceEqual([ide]) && fake.Starts.SequenceEqual([editor, slow, player, archive]) &&
                 !view.IsVisible, "A late IDE window closes on the next tray launch without relaunching the two shared apps");
+
+            async Task<(ModelDesktop Desktop, WindowSessions Workspace, AppWindow Late)> Loading()
+            {
+                var system = new ModelDesktop { DelayedTarget = slow.Target };
+                var sessions = new WindowSessions(system, 0);
+                var run = sessions.Begin(true);
+                run.Open(slow);
+                run.Open(player);
+                await run.FinishAsync(sessionA, [slow, player], true, CancellationToken.None);
+                return (system, sessions, system.Positions.Keys.Single(w => w.Process.Matches(slow.Target)));
+            }
+
+            var (delayed, sessions, late) = await Loading();
+            delayed.Windows.Add(late with { Process = late.Process with { Created = late.Process.Created + 1 } });
+            detail = await Switch(sessions);
+            Assert(delayed.CloseRequests.Single().Process.Matches(player.Target) && detail.Contains(slow.Name),
+                "A reused PID cannot claim the late window, and the other original program is still tracked");
+            (delayed, sessions, late) = await Loading();
+            delayed.Windows.Add(late);
+            delayed.Add(slow);
+            await Switch(sessions);
+            Assert(delayed.CloseRequests.Single().Process.Matches(player.Target), "Two late windows are never guessed between");
+            (delayed, sessions, late) = await Loading();
+            delayed.Windows.Add(late);
+            sessions.Forget();
+            await Switch(sessions);
+            Assert(delayed.CloseRequests.Count == 0, "Disabling automatic close forgets pending processes too");
+            (delayed, sessions, late) = await Loading();
+            await sessions.Begin(true).FinishAsync(sessionB with { Items = [slow, archive] }, [slow, archive], true, CancellationToken.None);
+            Assert(delayed.CloseRequests.Single().Process.Matches(player.Target),
+                "A shared background app with no visible window does not block the switch to a ZIP file");
+            (delayed, sessions, late) = await Loading();
+            await sessions.Begin(true).FinishAsync(sessionB with { Items = [slow] }, [slow], true, CancellationToken.None);
+            Assert(delayed.CloseRequests.Count == 0, "An entirely unconfirmed destination never displaces the previous session");
+            (delayed, sessions, late) = await Loading();
+            delayed.Windows.Add(late);
+            var shared = sessions.Begin(true);
+            Assert(shared.Reuse(slow), "A late window shared with the next session is reused");
+            await shared.FinishAsync(next, [slow], true, CancellationToken.None);
+            delayed.Windows.Remove(late);
+            delayed.Windows.Add(late with { Handle = new WindowInfo(12, 12, 12, 12) });
+            await Switch(sessions);
+            Assert(delayed.CloseRequests.All(w => w.Process != late.Process), "A bound window cannot be silently replaced by another handle");
+
+            fake = new ModelDesktop { AllowClose = false };
+            view = new MainWindow(store, _ => throw new Exception("Unexpected real launch"))
+                { Workspace = new WindowSessions(fake, 0) };
+            view.ApplyPreferences(new() { ClosePrevious = true });
+            await view.LaunchFromTrayAsync(sessionA.Id);
+            await view.LaunchFromTrayAsync(sessionB.Id);
+            Assert(!view.IsVisible && view.HasReport && view.Message.Text.Contains(slow.Name) &&
+                view.Message.Text.Contains("не удалось отправить"), "A blocked close leaves a named diagnostic in the tray report");
         }
         finally { temp.Delete(true); }
     }

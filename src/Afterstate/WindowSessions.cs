@@ -7,15 +7,23 @@ internal sealed record CapturedWindow(SessionItem Item, WindowLayout? Layout, st
 // One lifetime per Afterstate instance. Handles are never loaded from a session file.
 internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
 {
-    private sealed record Owned(SessionItem Source, AppWindow Window);
+    // A verified process can still be loading when the first queue finishes.
+    // Bind its first unique window later, but never substitute an already bound handle.
+    private sealed record Owned(SessionItem Source, WindowProcess Process, WindowInfo? Handle)
+    {
+        public bool Matches(AppWindow window) =>
+            window.Process == Process && (Handle == null || Handle == window.Handle);
+    }
     private Guid? _active;
     private List<Owned> _owned = [];
+    private SessionItem[] _withoutWindow = [];
     internal IWindowDesktop Desktop => desktop;
 
     internal void Forget()
     {
         _active = null;
         _owned.Clear();
+        _withoutWindow = [];
     }
 
     internal CapturedWindow[] Capture(IEnumerable<SessionItem> items)
@@ -44,6 +52,7 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
         private readonly Dictionary<SessionItem, string?> _targets = [];
         private readonly HashSet<SessionItem> _placed = [];
         public bool PlacementFailed { get; private set; }
+        public bool SwitchWarning { get; private set; }
 
         private string? Target(SessionItem item)
         {
@@ -68,7 +77,7 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
                 throw new InvalidOperationException("Открыто несколько окон программы. Оставьте одно окно и повторите запуск.");
             if (visible.Length != 1) return false;
             var current = visible[0];
-            bool shared = switching && owner._owned.Any(w => w.Window == current &&
+            bool shared = switching && owner._owned.Any(w => w.Matches(current) &&
                 (item.Kind != ItemKind.Shortcut || w.Source.Matches(item)));
             // A shortcut may select a different profile via its own arguments.
             if (!shared && (!item.CanFocus || item.Layout == null)) return false;
@@ -84,9 +93,12 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
             var programs = opened.Where(item => item.CanPosition).Distinct().ToArray();
             var pending = programs.Where(item => (item.Layout != null && !_placed.Contains(item)) ||
                 (switching && Target(item) != null)).ToArray();
-            var visible = await SettleAsync(pending, stop).ConfigureAwait(false);
+            // A second session can be requested while a slow app from the first is still starting.
+            var late = switching ? owner._owned.Where(w => w.Handle == null).Select(w => w.Source) : [];
+            var visible = await SettleAsync(pending.Union(late).ToArray(), stop).ConfigureAwait(false);
             if (stop.IsCancellationRequested) return "";
             PlacementFailed = false;
+            SwitchWarning = false;
             var messages = new List<string>();
             var requests = new List<(SessionItem Item, AppWindow Window, WindowLayout Expected)>();
             WorkArea[]? screens = null;
@@ -135,12 +147,7 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
             }
             if (placed > 0) messages.Insert(0, $"Окон расставлено — {placed}.");
             if (switching && !stop.IsCancellationRequested)
-            {
-                if (complete && !PlacementFailed && programs.All(i => Target(i) is { } target && Matches(visible, target).Length > 0))
-                    SwitchTo(session, programs, opened, visible, messages, stop);
-                else if (owner._active != null && session.Id != owner._active)
-                    messages.Add("Переход не завершён. Окна предыдущей сессии оставлены на месте.");
-            }
+                await SwitchToAsync(session, programs, opened, visible, complete, messages, stop).ConfigureAwait(false);
             return string.Join("\n", messages);
         }
 
@@ -176,50 +183,122 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
             return visible;
         }
 
-        private void SwitchTo(Session session, SessionItem[] programs, IReadOnlyList<SessionItem> opened,
-            AppWindow[] visible, List<string> messages, CancellationToken stop)
+        private async Task SwitchToAsync(Session session, SessionItem[] programs, IReadOnlyList<SessionItem> opened,
+            AppWindow[] visible, bool complete, List<string> messages, CancellationToken stop)
         {
+            void Warn(string message)
+            {
+                SwitchWarning = true;
+                messages.Add(message);
+            }
+
+            bool different = owner._active != session.Id;
+            var missing = programs.Where(i => Matches(visible, Target(i)).Length == 0).ToArray();
+            if (different && owner._owned.Count > 0)
+            {
+                // A background app common to both sessions may never have a visible window.
+                // Still require a successful queue and at least one confirmed destination.
+                bool confirmed = opened.Any(i => !i.CanPosition || !missing.Contains(i));
+                foreach (var item in missing)
+                {
+                    if (confirmed && owner._withoutWindow.Any(i => i.Kind == item.Kind && i.Matches(item))) continue;
+                    Warn($"«{item.Name}» — не удалось подтвердить открытие окна новой сессии.");
+                }
+                if (!complete || PlacementFailed || SwitchWarning)
+                {
+                    Warn("Переход не завершён. Окна предыдущей сессии оставлены на месте.");
+                    return;
+                }
+            }
+            // A late window must not prevent us from recording the other verified starts.
+            if (!complete) return;
+
             // Older sessions can store .url files which resolve to web pages or Steam games only during launch.
             var protectedItems = session.Items.Union(opened).ToArray();
             var keep = new List<Owned>();
-            int requested = 0, skipped = 0;
-            bool different = owner._active != session.Id;
+            var requested = new List<(SessionItem Source, AppWindow Window)>();
             foreach (var prior in owner._owned)
             {
                 if (stop.IsCancellationRequested) return;
-                var process = prior.Window.Process;
-                if (!visible.Contains(prior.Window)) continue;
-                if (!different || programs.Any(i => process.Matches(Target(i))))
+                var candidates = Matches(visible, Target(prior.Source));
+                if (candidates.Length == 0)
                 {
-                    keep.Add(prior);
+                    if (prior.Handle == null)
+                    {
+                        if (missing.Any(prior.Source.Matches)) keep.Add(prior);
+                        else Warn($"«{prior.Source.Name}» — окно так и не появилось. Запрос на закрытие не отправлен.");
+                    }
+                    continue;
+                }
+                if (candidates.Length != 1 || !prior.Matches(candidates[0]))
+                {
+                    Warn($"«{prior.Source.Name}» — окно изменилось или открыто несколько окон. Автозакрытие пропущено.");
+                    continue;
+                }
+                var window = candidates[0];
+                if (!different || programs.Any(i => prior.Process.Matches(Target(i))))
+                {
+                    keep.Add(prior with { Handle = window.Handle });
                     continue;
                 }
                 // A one-time unchecked program, an associated document or a tab can still use the old window.
-                if (protectedItems.Any(item => Shared(prior, item))) continue;
-                var current = Matches(system.Scan(), Target(prior.Source));
-                if (current.Length != 1 || current[0] != prior.Window || stop.IsCancellationRequested)
+                if (protectedItems.Any(item => Shared(prior, item)))
                 {
-                    skipped++;
+                    messages.Add($"Программа «{prior.Source.Name}» нужна новой сессии и останется открытой.");
                     continue;
                 }
-                if (system.RequestClose(prior.Window)) requested++;
-                else skipped++;
+                var current = Matches(system.Scan(), Target(prior.Source));
+                if (stop.IsCancellationRequested) return;
+                if (current.Length == 1 && current[0] == window && system.RequestClose(window))
+                    requested.Add((prior.Source, window));
+                else Warn($"«{prior.Source.Name}» — не удалось отправить запрос на закрытие. Оставлено открытым.");
             }
-            foreach (var (source, process) in _started)
+            foreach (var source in programs)
             {
+                if (keep.Any(o => o.Process.Matches(Target(source)))) continue;
                 var windows = Matches(visible, Target(source));
-                if (windows.Length == 1 && windows[0].Process == process && !keep.Any(o => o.Window == windows[0]))
-                    keep.Add(new(source, windows[0]));
+                if (!_started.TryGetValue(source, out var process))
+                {
+                    Warn($"«{source.Name}» — новый процесс не подтверждён. Автозакрытие для этой программы недоступно.");
+                    continue;
+                }
+                if (windows.Length == 0)
+                {
+                    keep.Add(new(source, process, null));
+                    messages.Add($"«{source.Name}» ещё загружается. Проверим окно при следующем запуске сессии.");
+                }
+                else if (windows.Length == 1 && windows[0].Process == process)
+                    keep.Add(new(source, process, windows[0].Handle));
+                else Warn($"«{source.Name}» — не удалось однозначно определить окно для автозакрытия.");
             }
             owner._active = session.Id;
             owner._owned = keep;
-            if (requested > 0) messages.Add($"Запросов на закрытие — {requested}. Программы могут попросить сохранить изменения.");
-            if (skipped > 0) messages.Add($"Оставлено открытых окон без однозначного доступа — {skipped}.");
+            owner._withoutWindow = missing;
+            if (requested.Count == 0) return;
+            messages.Add($"Запросов на закрытие — {requested.Count}.");
+            await CheckCloseAsync(requested, Warn, stop).ConfigureAwait(false);
+        }
+
+        private async Task CheckCloseAsync(List<(SessionItem Source, AppWindow Window)> requested, Action<string> warn,
+            CancellationToken stop)
+        {
+            // WM_CLOSE is a request. Allow normal exits and report dialogs or vetoes without forcing a process to exit.
+            for (int attempt = 0; attempt < Math.Min(retries, 5); attempt++)
+            {
+                try { await Task.Delay(150, stop).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+                var remaining = system.Scan();
+                requested.RemoveAll(r => !remaining.Contains(r.Window));
+                if (requested.Count == 0) return;
+            }
+            if (retries == 0) return;
+            foreach (var (source, _) in requested)
+                warn($"Окно «{source.Name}» пока открыто. Проверьте, не ожидает ли программа подтверждения выхода или сохранения.");
         }
 
         private bool Shared(Owned prior, SessionItem incoming)
         {
-            var process = prior.Window.Process;
+            var process = prior.Process;
             if (prior.Source.Matches(incoming) || process.Matches(Target(incoming))) return true;
             var executable = Path.GetFileName(process.Executable).ToLowerInvariant();
             return incoming.Kind switch

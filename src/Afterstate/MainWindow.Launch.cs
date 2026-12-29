@@ -144,7 +144,7 @@ public partial class MainWindow
         if (_exitAfterLaunch) { _exitAfterLaunch = false; ExitApplication(); return; }
         bool background = !IsVisible || WindowState == WindowState.Minimized;
         bool needsAttention = report.Failed.Count > 0 || report.Warning.Length > 0 ||
-            report.Windows is { PlacementFailed: true };
+            report.Windows is { PlacementFailed: true } or { SwitchWarning: true };
         if (fromTray && background && !needsAttention)
         {
             Dismiss(null, new RoutedEventArgs());
@@ -152,7 +152,9 @@ public partial class MainWindow
         }
         ShowReport(report);
         if (background && needsAttention)
-            _desktop?.Notify("При запуске сессии возникли ошибки. Нажмите, чтобы открыть отчёт.");
+            _desktop?.Notify(report.Windows is { SwitchWarning: true }
+                ? "Не все окна удалось переключить. Нажмите, чтобы открыть отчёт."
+                : "При запуске сессии возникли ошибки. Нажмите, чтобы открыть отчёт.");
     }
 
     internal void StopLaunch()

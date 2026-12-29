@@ -309,7 +309,7 @@
                         <DockPanel Grid.Row="2" Margin="0,4,0,14">
                             <Button Style="{StaticResource Plain}" Tag="{StaticResource Shield}" Click="InfoClick" Margin="-8,0,0,0"
                                     FontWeight="Regular" FontSize="13" Content="Данные хранятся на этом компьютере" ToolTip="О хранении данных"/>
-                            <TextBlock DockPanel.Dock="Right" Text="Afterstate  /  v0.6.0-preview" Style="{StaticResource Subtle}"
+                            <TextBlock DockPanel.Dock="Right" Text="Afterstate  /  v0.6.1-preview" Style="{StaticResource Subtle}"
                                        Margin="18,0,0,0" VerticalAlignment="Center"/>
                             <Button x:Name="PreferencesButton" Content="Настройки" Tag="{StaticResource Controls}" FontWeight="Regular"
                                     FontSize="13" Style="{StaticResource Plain}" HorizontalAlignment="Right" Click="PreferencesClick"/>
