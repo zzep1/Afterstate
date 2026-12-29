@@ -3,8 +3,10 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <OutputType>Exe</OutputType>
     <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
   <ItemGroup>
+    <Using Remove="System.Windows.Forms;System.Drawing" />
     <ProjectReference Include="../../src/Afterstate/Afterstate.csproj" />
   </ItemGroup>
 </Project>

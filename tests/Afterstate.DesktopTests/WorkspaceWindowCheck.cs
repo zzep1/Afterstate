@@ -5,18 +5,24 @@ using Afterstate;
 using Afterstate.Core;
 using static Program;
 
-// Optional integration check. Run only the two temporary copies of this test program.
+// Optional integration check. Run only temporary copies of this test program.
 internal static class WorkspaceWindowCheck
 {
 
     internal static bool Child()
     {
-        if (Path.GetFileName(Environment.ProcessPath) is not ("AfterstateStudySample.exe" or "AfterstateOfficeSample.exe"))
+        var executable = Path.GetFileName(Environment.ProcessPath);
+        if (executable is not ("AfterstateStudySample.exe" or "AfterstateOfficeSample.exe" or "AfterstateSlowSample.exe"))
             return false;
         string marker = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "test-id"));
         if (!Guid.TryParseExact(marker, "N", out _)) throw new InvalidDataException("Invalid test id");
         using var stop = EventWaitHandle.OpenExisting("Afterstate-End-" + marker);
         using var veto = EventWaitHandle.OpenExisting("Afterstate-Veto-" + marker);
+        if (executable == "AfterstateSlowSample.exe")
+        {
+            using var show = EventWaitHandle.OpenExisting("Afterstate-Show-" + marker);
+            if (WaitHandle.WaitAny([show, stop], TimeSpan.FromSeconds(15)) != 0) return true;
+        }
         var app = new Application();
         var window = new Window
         {
@@ -50,6 +56,7 @@ internal static class WorkspaceWindowCheck
         string marker = Guid.NewGuid().ToString("N");
         using var stop = new EventWaitHandle(false, EventResetMode.ManualReset, "Afterstate-End-" + marker);
         using var veto = new EventWaitHandle(false, EventResetMode.AutoReset, "Afterstate-Veto-" + marker);
+        using var show = new EventWaitHandle(false, EventResetMode.ManualReset, "Afterstate-Show-" + marker);
         var processes = new List<Process>();
         try
         {
@@ -61,7 +68,7 @@ internal static class WorkspaceWindowCheck
             var screen = desktop.Screens()[0];
             var left = WindowLayout.Fit(screen, 65, 80, 455, 265);
             var right = WindowLayout.Fit(screen, screen.Width - 490, 65, 470, 305);
-            SessionItem TestApp(string name, WindowLayout layout)
+            SessionItem TestApp(string name, WindowLayout? layout = null)
             {
                 string path = Path.Combine(temp.FullName, name);
                 File.Copy(Environment.ProcessPath!, path);
@@ -100,6 +107,8 @@ internal static class WorkspaceWindowCheck
                 "The old test window receives a standard close request");
             Assert(Find(editor) == a && Find(second) == b && detail.Contains("закрытие"),
                 "A close veto is respected and the shared window stays open");
+            Assert(batch.SwitchWarning && detail.Contains(editor.Name) && detail.Contains("подтверждения"),
+                "The report names the real application that declined to close");
 
             var last = new Session { Title = "Возврат", Items = [editor] };
             batch = workspace.Begin(true);
@@ -107,6 +116,26 @@ internal static class WorkspaceWindowCheck
             await batch.FinishAsync(last, last.Items, true, CancellationToken.None);
             await Until(() => processes[1].HasExited, "Normal close of the remaining tracked test program");
             Assert(Find(editor) == a && !veto.WaitOne(0), "Switching again closes only the second test window");
+
+            // Hold the real process behind a gate until the tray launch has finished.
+            var slow = TestApp("AfterstateSlowSample.exe");
+            var store = new SessionStore(Path.Combine(temp.FullName, "Sessions"));
+            var loading = store.Save(new Session { Title = "Медленный запуск", Items = [slow] });
+            store.Save(last);
+            var view = new MainWindow(store, _ => throw new Exception("Unexpected launch path"))
+                { Workspace = new WindowSessions(desktop, 3) };
+            view.ApplyPreferences(new() { ClosePrevious = true });
+            await view.LaunchFromTrayAsync(loading.Id);
+            Assert(!view.IsVisible && !desktop.Scan().Any(w => w.Process.Matches(slow.Target)),
+                "The first tray launch completed before the real window appeared");
+            show.Set();
+            await Until(() => File.Exists(slow.Target + ".ready") &&
+                desktop.Scan().Any(w => w.Process.Matches(slow.Target)), "Delayed test window");
+            var lateProcess = Process.GetProcessById(Find(slow).Process.Id);
+            processes.Add(lateProcess);
+            await view.LaunchFromTrayAsync(last.Id);
+            await Until(() => lateProcess.HasExited, "The second tray launch should close the late test window. " + view.Message.Text);
+            Assert(!view.IsVisible && Find(editor) == a, "Tray switch closes the late real window and leaves the existing editor alone");
         }
         finally
         {

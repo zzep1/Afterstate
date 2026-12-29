@@ -30,9 +30,11 @@ jobs:
       - name: Check storage and launch behavior
         run: dotnet run --project tests/Afterstate.Tests -c Release --no-build
       - name: Exercise WPF and the Windows shell
-        run: dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- --shell
+        run: dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- artifacts/previews --shell
       - name: Switch two temporary Windows apps and verify placement and close veto
         run: dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- --workspace
+      - name: Exercise the notification area menu and global shortcut in a temporary profile
+        run: dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- --controls
       - name: Package the Windows desktop app
         run: dotnet publish src/Afterstate -c Release -r win-x64 --self-contained false -p:DebugType=None -o artifacts/Afterstate
       - name: Verify the standalone download
@@ -71,3 +73,26 @@ jobs:
           node tests/browser/node_modules/playwright/cli.js install chromium --no-shell
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet run --project tests/Afterstate.DesktopTests -c Release --no-build -- --browser-fixture artifacts/portable/Afterstate.exe
+      - name: Save the tested portable build for review
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Afterstate-win-x64
+          path: artifacts/portable/Afterstate.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Save library and settings previews with demo sessions
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Afterstate-previews
+          path: |
+            artifacts/previews/gallery.png
+            artifacts/previews/gallery-small.png
+            artifacts/previews/gallery-wide.png
+            artifacts/previews/list.png
+            artifacts/previews/list-small.png
+            artifacts/previews/settings.png
+          if-no-files-found: error
+          retention-days: 14

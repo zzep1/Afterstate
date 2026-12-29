@@ -52,7 +52,7 @@
                                         <TextBlock Style="{StaticResource Subtle}" Margin="0,3,0,0">
                                             <Run Text="{Binding Activity.LocalDateTime, Mode=OneWay, StringFormat=dd.MM.yyyy}"/>
                                             <Run Text="  ·  "/>
-                                            <Run Text="{Binding Items.Length, Mode=OneWay, StringFormat='Элементов — {0}'}"/>
+                                            <Run Text="{Binding Items.Length, Mode=OneWay, StringFormat='Всего {0}'}"/>
                                         </TextBlock>
                                     </StackPanel>
                                 </DataTemplate>

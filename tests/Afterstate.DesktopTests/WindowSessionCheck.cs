@@ -15,18 +15,26 @@ internal sealed class ModelDesktop : IWindowDesktop
     internal bool ReturnExisting;
     internal bool AllowClose = true;
     internal bool DelayWindow;
+    internal string? DelayedTarget;
+    internal bool IgnorePlacement;
+    internal int AppearAfterScans;
     internal Dictionary<string, string> Aliases = [];
     private int _next = 1000001;
 
     public WorkArea[] Screens() => [Screen, new("Экран 2", 1365, 720)];
-    public AppWindow[] Scan() => Windows.ToArray();
+    public AppWindow[] Scan()
+    {
+        if (AppearAfterScans == 0) return Windows.ToArray();
+        AppearAfterScans--;
+        return [];
+    }
     public string? Target(SessionItem item) => Aliases.TryGetValue(item.Target, out var path) ? path : item.CanPosition ? item.Target : null;
     public WindowLayout? Read(AppWindow window) => Positions.GetValueOrDefault(window);
     public bool Activate(AppWindow window) => Windows.Contains(window);
     public bool Place(AppWindow window, WindowLayout layout)
     {
         Moves.Add(window);
-        Positions[window] = layout.On(Screen);
+        if (!IgnorePlacement) Positions[window] = layout.On(Screen);
         return true;
     }
     public bool RequestClose(AppWindow window) { CloseRequests.Add(window); return AllowClose; }
@@ -48,7 +56,7 @@ internal sealed class ModelDesktop : IWindowDesktop
         if (item.Target == ErrorTarget) throw new IOException("Synthetic failure");
         if (!item.CanPosition || ReturnExisting) return null;
         var result = Add(item);
-        if (DelayWindow) Windows.Remove(result);
+        if (DelayWindow || item.Target == DelayedTarget) Windows.Remove(result);
         return result.Process;
     }
 }
@@ -189,6 +197,96 @@ internal static class WindowSessionCheck
             Assert(batch.Reuse(configured), "A saved position can target a single existing window");
             await batch.FinishAsync(first, [configured], true, CancellationToken.None);
             Assert(fake.Positions.Values.Single() == layout, "An existing unambiguous window receives the requested bounds");
+
+            (fake, owner) = await Active();
+            fake.IgnorePlacement = true;
+            batch = owner.Begin(true);
+            var stubborn = work with { Layout = layout };
+            batch.Open(stubborn);
+            detail = await batch.FinishAsync(next, [stubborn], true, CancellationToken.None);
+            Assert(batch.PlacementFailed && detail.Contains(work.Name) && !detail.Contains("Окон расставлено") &&
+                fake.CloseRequests.Count == 0, "A program ignoring placement is named and previous windows stay open");
+
+            fake = new ModelDesktop { Screen = new("Основной", 1365, 720), AppearAfterScans = 2 };
+            owner = new WindowSessions(fake, 2);
+            batch = owner.Begin(false);
+            batch.Open(configured);
+            detail = await batch.FinishAsync(first, [configured], true, CancellationToken.None);
+            Assert(!batch.PlacementFailed && detail.Contains("Окон расставлено") &&
+                fake.Positions.Values.Single() == layout.On(fake.Screen), "A slow window falls back to the resized primary display");
+            fake.Screen = layout.Area;
+            batch = owner.Begin(false);
+            await batch.FinishAsync(first, [configured], true, CancellationToken.None);
+            Assert(fake.Positions.Values.Single() == layout && !batch.PlacementFailed, "Reconnecting the saved monitor restores the original coordinates");
+
+            var slow = App("IDE");
+            var archive = new SessionItem(ItemKind.File, Path.Combine(temp.FullName, "archive.zip"));
+            File.WriteAllText(archive.Target, "test fixture");
+            var sessionA = store.Save(new Session { Title = "A", Items = [editor, slow, player] });
+            var sessionB = store.Save(new Session { Title = "B", Items = [editor, player, archive] });
+            fake = new ModelDesktop { DelayedTarget = slow.Target };
+            view = new MainWindow(store, _ => throw new Exception("Unexpected real launch"))
+                { Workspace = new WindowSessions(fake, 0) };
+            view.ApplyPreferences(new() { ClosePrevious = true });
+            await view.LaunchFromTrayAsync(sessionA.Id);
+            // The IDE is still loading when the first queue finishes. Its window appears afterwards.
+            var ide = fake.Positions.Keys.Single(w => w.Process.Matches(slow.Target));
+            fake.Windows.Add(ide);
+            await view.LaunchFromTrayAsync(sessionB.Id);
+            Assert(fake.CloseRequests.SequenceEqual([ide]) && fake.Starts.SequenceEqual([editor, slow, player, archive]) &&
+                !view.IsVisible, "A late IDE window closes on the next tray launch without relaunching the two shared apps");
+
+            async Task<(ModelDesktop Desktop, WindowSessions Workspace, AppWindow Late)> Loading()
+            {
+                var system = new ModelDesktop { DelayedTarget = slow.Target };
+                var sessions = new WindowSessions(system, 0);
+                var run = sessions.Begin(true);
+                run.Open(slow);
+                run.Open(player);
+                await run.FinishAsync(sessionA, [slow, player], true, CancellationToken.None);
+                return (system, sessions, system.Positions.Keys.Single(w => w.Process.Matches(slow.Target)));
+            }
+
+            var (delayed, sessions, late) = await Loading();
+            delayed.Windows.Add(late with { Process = late.Process with { Created = late.Process.Created + 1 } });
+            detail = await Switch(sessions);
+            Assert(delayed.CloseRequests.Single().Process.Matches(player.Target) && detail.Contains(slow.Name),
+                "A reused PID cannot claim the late window, and the other original program is still tracked");
+            (delayed, sessions, late) = await Loading();
+            delayed.Windows.Add(late);
+            delayed.Add(slow);
+            await Switch(sessions);
+            Assert(delayed.CloseRequests.Single().Process.Matches(player.Target), "Two late windows are never guessed between");
+            (delayed, sessions, late) = await Loading();
+            delayed.Windows.Add(late);
+            sessions.Forget();
+            await Switch(sessions);
+            Assert(delayed.CloseRequests.Count == 0, "Disabling automatic close forgets pending processes too");
+            (delayed, sessions, late) = await Loading();
+            await sessions.Begin(true).FinishAsync(sessionB with { Items = [slow, archive] }, [slow, archive], true, CancellationToken.None);
+            Assert(delayed.CloseRequests.Single().Process.Matches(player.Target),
+                "A shared background app with no visible window does not block the switch to a ZIP file");
+            (delayed, sessions, late) = await Loading();
+            await sessions.Begin(true).FinishAsync(sessionB with { Items = [slow] }, [slow], true, CancellationToken.None);
+            Assert(delayed.CloseRequests.Count == 0, "An entirely unconfirmed destination never displaces the previous session");
+            (delayed, sessions, late) = await Loading();
+            delayed.Windows.Add(late);
+            var shared = sessions.Begin(true);
+            Assert(shared.Reuse(slow), "A late window shared with the next session is reused");
+            await shared.FinishAsync(next, [slow], true, CancellationToken.None);
+            delayed.Windows.Remove(late);
+            delayed.Windows.Add(late with { Handle = new WindowInfo(12, 12, 12, 12) });
+            await Switch(sessions);
+            Assert(delayed.CloseRequests.All(w => w.Process != late.Process), "A bound window cannot be silently replaced by another handle");
+
+            fake = new ModelDesktop { AllowClose = false };
+            view = new MainWindow(store, _ => throw new Exception("Unexpected real launch"))
+                { Workspace = new WindowSessions(fake, 0) };
+            view.ApplyPreferences(new() { ClosePrevious = true });
+            await view.LaunchFromTrayAsync(sessionA.Id);
+            await view.LaunchFromTrayAsync(sessionB.Id);
+            Assert(!view.IsVisible && view.HasReport && view.Message.Text.Contains(slow.Name) &&
+                view.Message.Text.Contains("не удалось отправить"), "A blocked close leaves a named diagnostic in the tray report");
         }
         finally { temp.Delete(true); }
     }

@@ -27,8 +27,11 @@ public partial class MainWindow
         UpdateShortcutHint();
     }
 
-    private void UpdateShortcutHint() =>
+    private void UpdateShortcutHint()
+    {
         LibraryQuick.ToolTip = WelcomeQuick.ToolTip = Options.Shortcut.ToString();
+        CloseButton.ToolTip = Options.KeepInTray ? "Свернуть в трей" : "Закрыть";
+    }
 
     protected override void OnSourceInitialized(EventArgs e)
     {

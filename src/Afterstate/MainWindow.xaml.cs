@@ -34,6 +34,7 @@ public partial class MainWindow : Window
         _open = open;
         _preferences = preferences;
         InitializeComponent();
+        Resources["CoverHeight"] = 110d;
         ReadPreferences();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         Width = Math.Min(Width, SystemParameters.WorkArea.Width);
@@ -66,7 +67,45 @@ public partial class MainWindow : Window
         }
         else Banner.Background = null;
         Library.Visibility = _sessions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateCategories();
         Filter();
+    }
+
+    private sealed record CategoryChoice(string? Value)
+    {
+        public string Label => Value switch { null => "Все категории", "" => "Без категории", _ => Value };
+    }
+
+    private string? SelectedCategory => (CategoryBox.SelectedItem as CategoryChoice)?.Value;
+
+    private void UpdateCategories()
+    {
+        var previous = SelectedCategory;
+        var categories = _sessions.Select(card => card.Value.Category.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(name => name.Length == 0)
+            .ThenBy(name => name, StringComparer.CurrentCultureIgnoreCase)
+            .Select(name => new CategoryChoice(name)).ToList();
+        CategoryBox.Visibility = categories.Any(c => c.Value != "") ? Visibility.Visible : Visibility.Collapsed;
+        categories.Insert(0, new CategoryChoice(null));
+        if (CategoryBox.Items.Cast<CategoryChoice>().SequenceEqual(categories)) return;
+        CategoryBox.SelectionChanged -= CategoryChanged;
+        try
+        {
+            CategoryBox.ItemsSource = categories;
+            CategoryBox.SelectedIndex = Math.Max(0, categories.FindIndex(c =>
+                string.Equals(c.Value, previous, StringComparison.OrdinalIgnoreCase)));
+        }
+        finally { CategoryBox.SelectionChanged += CategoryChanged; }
+    }
+
+    private void FrameResized(object sender, SizeChangedEventArgs e)
+    {
+        bool compact = e.NewSize.Height < 740;
+        double margin = e.NewSize.Width < 950 ? 22 : 40;
+        Home.Margin = new Thickness(margin, 0, margin, 0);
+        LibraryHeading.Margin = compact ? new Thickness(0, 14, 0, 12) : new Thickness(0, 26, 0, 18);
+        double cover = compact ? 84 : 110;
+        if (!Equals(Resources["CoverHeight"], cover)) Resources["CoverHeight"] = cover;
     }
 
     private void WelcomeResized(object sender, SizeChangedEventArgs e) =>
@@ -82,10 +121,12 @@ public partial class MainWindow : Window
     private void Filter()
     {
         var query = Query.Text.Trim();
-        var matches = _sessions.Where(card => card.Value.Contains(query)).ToList();
+        var category = SelectedCategory;
+        var matches = _sessions.Where(card => (category == null ||
+            card.Value.Category.Trim().Equals(category, StringComparison.OrdinalIgnoreCase)) && card.Value.Contains(query)).ToList();
         var template = (DataTemplate)FindResource(_list ? "ListTemplate" : "CardTemplate");
         Cards.ItemsSource = matches.Chunk(_columns).Select(chunk => new CardRow(chunk, _columns, template)).ToList();
-        Count.Text = query.Length == 0 ? $"{matches.Count}" : $"{matches.Count} из {_sessions.Count}";
+        Count.Text = query.Length == 0 && category == null ? $"{matches.Count}" : $"{matches.Count} из {_sessions.Count}";
         NoMatches.Visibility = matches.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Hint.Visibility = Query.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         Clear.Visibility = Query.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -98,7 +139,7 @@ public partial class MainWindow : Window
         foreach (var button in new[] { GridMode, ListMode })
         {
             bool selected = (button == ListMode) == list;
-            button.Background = selected ? (Brush)FindResource("Surface") : Brushes.Transparent;
+            button.Background = selected ? (Brush)FindResource("SelectedBackground") : Brushes.Transparent;
             button.Foreground = (Brush)FindResource(selected ? "Nord" : "Quiet");
         }
         UpdateColumns();
@@ -106,14 +147,28 @@ public partial class MainWindow : Window
 
     private void UpdateColumns()
     {
-        int count = _list ? 1 : Math.Clamp((int)(Cards.ActualWidth / 308), 2, 4);
+        int count = _list ? 1 : Math.Clamp((int)((Cards.ActualWidth - 14) / 308), 2, 5);
         if (count == _columns) return;
         _columns = count;
         Filter();
     }
     private void ChangeMode(object sender, RoutedEventArgs e) => SetLayout(sender == ListMode);
     private void ShelfSizeChanged(object sender, SizeChangedEventArgs e) => UpdateColumns();
-    private void ClearClick(object sender, RoutedEventArgs e) => Query.Clear();
+    private void ClearClick(object sender, RoutedEventArgs e)
+    {
+        Query.Clear();
+        Query.Focus();
+    }
+
+    private void ResetClick(object sender, RoutedEventArgs e)
+    {
+        CategoryBox.SelectedIndex = 0;
+        ClearClick(sender, e);
+    }
+    private void CategoryChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (CategoryBox.SelectedIndex >= 0) Filter();
+    }
     private void SearchChanged(object sender, TextChangedEventArgs e) => Filter();
 
     private void ShowPage(UserControl page)
@@ -203,6 +258,7 @@ public partial class MainWindow : Window
         if (changed)
         {
             Query.Clear();
+            CategoryBox.SelectedIndex = 0;
             Reload();
         }
     }
@@ -311,10 +367,12 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        if (CategoryBox.IsDropDownOpen) return;
         if (e.Key == Key.Escape)
         {
             if (Editor != null) Editor.Back();
-            else Query.Clear();
+            else if (Query.Text.Length > 0) Query.Clear();
+            else CategoryBox.SelectedIndex = 0;
         }
         else if (Keyboard.Modifiers != ModifierKeys.Control) return;
         else if (e.Key == Key.S && Editor != null) Editor.Save();
