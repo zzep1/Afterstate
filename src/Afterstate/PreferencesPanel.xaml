@@ -22,6 +22,14 @@
             <StackPanel>
                 <Border Style="{StaticResource Box}" Padding="21,18">
                     <StackPanel>
+                        <TextBlock Text="Фоновый режим" Style="{StaticResource Section}" Margin="0,0,0,9"/>
+                        <CheckBox x:Name="KeepInTray" Content="При закрытии оставлять Afterstate в трее"/>
+                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="27,0,0,2" LineHeight="19"
+                                   Text="Нажмите правой кнопкой на значок у часов и выберите сессию для запуска в фоне. Левый клик вернёт окно. Чтобы закрыть Afterstate полностью, выберите «Выход». Автозапуск не включается."/>
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource Box}" Padding="21,18" Margin="0,14,0,0">
+                    <StackPanel>
                         <DockPanel>
                             <Button x:Name="RecordButton" DockPanel.Dock="Right" Tag="{StaticResource Keyboard}" MinWidth="188"
                                     Margin="12,0,0,0" Click="RecordClick" LostKeyboardFocus="StopRecording"
@@ -40,14 +48,6 @@
                         <CheckBox x:Name="ClosePrevious" Content="Закрывать программы предыдущей сессии"/>
                         <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="27,0,0,2" LineHeight="19"
                                    Text="При успешном переходе Afterstate отправит запрос на закрытие только тем окнам, которые сам открыл. Общие и открытые вручную окна останутся. Программы могут попросить сохранить изменения. При выходе из Afterstate список окон сбрасывается."/>
-                    </StackPanel>
-                </Border>
-                <Border Style="{StaticResource Box}" Padding="21,18" Margin="0,14,0,0">
-                    <StackPanel>
-                        <TextBlock Text="Фоновый режим" Style="{StaticResource Section}" Margin="0,0,0,9"/>
-                        <CheckBox x:Name="KeepInTray" Content="При закрытии оставлять Afterstate в трее"/>
-                        <TextBlock Style="{StaticResource Subtle}" TextWrapping="Wrap" Margin="27,0,0,2"
-                                   Text="Откройте окно нажатием на значок рядом с часами. Для полного закрытия нажмите правой кнопкой и выберите «Выход». Автозапуск не включается."/>
                     </StackPanel>
                 </Border>
                 <Border Style="{StaticResource Box}" Padding="21,18" Margin="0,14,0,0">

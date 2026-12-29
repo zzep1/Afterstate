@@ -43,6 +43,7 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
         private readonly Dictionary<SessionItem, WindowProcess> _started = [];
         private readonly Dictionary<SessionItem, string?> _targets = [];
         private readonly HashSet<SessionItem> _placed = [];
+        public bool PlacementFailed { get; private set; }
 
         private string? Target(SessionItem item)
         {
@@ -85,30 +86,71 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
                 (switching && Target(item) != null)).ToArray();
             var visible = await SettleAsync(pending, stop).ConfigureAwait(false);
             if (stop.IsCancellationRequested) return "";
-            int placed = 0;
+            PlacementFailed = false;
             var messages = new List<string>();
+            var requests = new List<(SessionItem Item, AppWindow Window, WindowLayout Expected)>();
+            WorkArea[]? screens = null;
             foreach (var item in pending.Where(i => i.Layout != null && !_placed.Contains(i)))
             {
                 if (stop.IsCancellationRequested) return "";
+                screens ??= system.Screens();
+                var layout = item.Layout!;
+                var screen = screens.FirstOrDefault(s =>
+                    s.Device.Equals(layout.Area.Device, StringComparison.OrdinalIgnoreCase)) ?? screens.FirstOrDefault();
                 var matches = Matches(visible, Target(item));
-                if (matches.Length == 1 && system.Place(matches[0], item.Layout!))
+                if (matches.Length == 1 && screen != null && system.Place(matches[0], layout))
+                {
+                    requests.Add((item, matches[0], layout.On(screen)));
+                    continue;
+                }
+                PlacementFailed = true;
+                messages.Add($"«{item.Name}» — " + (matches.Length switch
+                {
+                    0 => "окно не найдено за время ожидания.",
+                    1 => "не удалось задать расположение окна.",
+                    _ => "открыто несколько окон, расположение оставлено прежним."
+                }));
+            }
+            // SetWindowPlacement is asynchronous. Check every window in the same time budget.
+            int placed = 0;
+            for (int attempt = 0; attempt < Math.Min(retries, 4) && requests.Count > 0; attempt++)
+            {
+                try { await Task.Delay(150, stop).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (stop.IsCancellationRequested) { return ""; }
+                if (requests.All(r => Reached(r.Window, r.Expected))) break;
+            }
+            if (stop.IsCancellationRequested) return "";
+            foreach (var (item, window, expected) in requests)
+            {
+                if (Reached(window, expected))
                 {
                     _placed.Add(item);
                     placed++;
                 }
-                else messages.Add($"«{item.Name}» — " + (matches.Length > 1
-                    ? "открыто несколько окон, расположение оставлено прежним."
-                    : "не удалось восстановить расположение окна."));
+                else
+                {
+                    PlacementFailed = true;
+                    messages.Add($"«{item.Name}» — окно не приняло заданные размер или положение.");
+                }
             }
             if (placed > 0) messages.Insert(0, $"Окон расставлено — {placed}.");
             if (switching && !stop.IsCancellationRequested)
             {
-                if (complete && programs.All(i => Target(i) is { } target && Matches(visible, target).Length > 0))
+                if (complete && !PlacementFailed && programs.All(i => Target(i) is { } target && Matches(visible, target).Length > 0))
                     SwitchTo(session, programs, opened, visible, messages, stop);
                 else if (owner._active != null && session.Id != owner._active)
-                    messages.Add("Не все программы открылись. Окна предыдущей сессии оставлены на месте.");
+                    messages.Add("Переход не завершён. Окна предыдущей сессии оставлены на месте.");
             }
             return string.Join("\n", messages);
+        }
+
+        private bool Reached(AppWindow window, WindowLayout expected)
+        {
+            var actual = system.Read(window);
+            if (actual == null || actual.Area != expected.Area || actual.Maximized != expected.Maximized) return false;
+            // Maximized windows can have a different normal (restore) rectangle.
+            return actual.Maximized || (Math.Abs(expected.X - actual.X) <= 2 && Math.Abs(expected.Y - actual.Y) <= 2 &&
+                Math.Abs(expected.Width - actual.Width) <= 2 && Math.Abs(expected.Height - actual.Height) <= 2);
         }
 
         private async Task<AppWindow[]> SettleAsync(SessionItem[] pending, CancellationToken stop)
@@ -116,7 +158,8 @@ internal sealed class WindowSessions(IWindowDesktop desktop, int attempts = 25)
             var visible = system.Scan();
             if (pending.Length == 0) return visible;
             // Wait once for the entire batch. Two matching samples avoid many transient launch screens.
-            for (int attempt = 0; attempt < retries; attempt++)
+            int limit = pending.Any(i => i.Layout != null && Target(i) != null) ? retries * 2 : retries;
+            for (int attempt = 0; attempt < limit; attempt++)
             {
                 if (stop.IsCancellationRequested) break;
                 try { await Task.Delay(160, stop).ConfigureAwait(false); }

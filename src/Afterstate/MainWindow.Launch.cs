@@ -49,17 +49,33 @@ public partial class MainWindow
 
     internal Task Resume(Session session) => LaunchAsync(new(session), session.Items);
 
+    internal IEnumerable<Session> TraySessions => _sessions.Select(card => card.Value);
+    internal bool Launching => _running != null;
+    internal bool HasReport => _report != null;
+    internal bool CanLaunchFromTray => !_closed && !_exiting && !Launching &&
+        EditorSlot.Content == null && DetailSlot.Content == null &&
+        (Overlay.Visibility != Visibility.Visible || HasReport);
+
+    internal Task LaunchFromTrayAsync(Guid id)
+    {
+        // A menu can outlive a view refresh. Resolve by ID, never by title or search position.
+        if (!CanLaunchFromTray || TraySessions.FirstOrDefault(s => s.Id == id) is not { } session)
+            return Task.CompletedTask;
+        return LaunchAsync(new(session), session.Items, fromTray: true);
+    }
+
     private async void RetryClick(object sender, RoutedEventArgs e) => await RetryAsync();
 
     internal Task RetryAsync() => _report is { Failed.Count: > 0 } report
         ? LaunchAsync(report, report.Failed.Select(f => f.Item).ToArray())
         : Task.CompletedTask;
 
-    private async Task LaunchAsync(LaunchReport report, SessionItem[] selected)
+    private async Task LaunchAsync(LaunchReport report, SessionItem[] selected, bool fromTray = false)
     {
         if (_running != null) return;
         using var stop = new CancellationTokenSource();
         _running = stop;
+        _report = null;
         Dialog(report.Title, "Подготовка к запуску…", "Остановить");
         int current = 0;
         var progress = new Progress<SessionItem>(item =>
@@ -102,7 +118,7 @@ public partial class MainWindow
                 catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or
                     UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException or InvalidDataException)
                 {
-                    report.WindowDetails = "Не удалось настроить окна. " + ex.Message;
+                    report.Warning = "Не удалось настроить окна. " + ex.Message;
                 }
                 report.Stopped = stop.IsCancellationRequested;
                 report.Interrupted |= report.Stopped;
@@ -118,18 +134,29 @@ public partial class MainWindow
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    report.Warning = $"Не удалось обновить дату запуска. {ex.Message}";
+                    report.Warning += $" Не удалось обновить дату запуска. {ex.Message}";
                 }
             }
         }
         finally { _running = null; }
         if (_exitAfterLaunch) { _exitAfterLaunch = false; ExitApplication(); return; }
+        bool background = !IsVisible || WindowState == WindowState.Minimized;
+        bool needsAttention = report.Failed.Count > 0 || report.Warning.Length > 0 ||
+            report.Windows is { PlacementFailed: true };
+        if (fromTray && background && !needsAttention)
+        {
+            Dismiss(null, new RoutedEventArgs());
+            return;
+        }
         ShowReport(report);
+        if (background && needsAttention)
+            _desktop?.Notify("При запуске сессии возникли ошибки. Нажмите, чтобы открыть отчёт.");
     }
 
-    private void StopLaunch()
+    internal void StopLaunch()
     {
-        _running?.Cancel();
+        if (_running == null) return;
+        _running.Cancel();
         Confirm.IsEnabled = false;
         Message.Text = "Останавливаем запуск. Уже открытые окна останутся на месте.";
     }

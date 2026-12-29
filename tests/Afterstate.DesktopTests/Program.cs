@@ -63,6 +63,7 @@ internal static class Program
                 SteamCheck.Run();
                 FocusCheck.Run();
                 await PreferencesCheck.Run(output);
+                await TrayMenuCheck.Run();
                 await WindowSessionCheck.Run(output);
                 await LayoutCheck.Run(output);
                 await TabCheck.Run(output);
@@ -193,8 +194,23 @@ internal static class Program
             view = new MainWindow(store, FakeOpen);
             Render(view, output, "gallery");
             Render(view, output, "gallery-small", 810, 560);
+            Assert(view.Cards.Items.Count == 3 && view.CategoryBox.Items.Count == 6, "Two gallery columns and unique category choices at minimum width");
+            view.CategoryBox.SelectedValue = "Разработка";
+            view.Query.Text = "проект";
+            Assert(view.Count.Text == "1 из 6" && ((CardRow)view.Cards.Items[0]).Items.Single().Value.Title == "Новый проект",
+                "Search is scoped to the selected category");
+            view.Reload();
+            Click(view.Clear);
+            Assert(view.Count.Text == "2 из 6", "Refresh and clearing a query preserve the category");
+            view.CategoryBox.SelectedIndex = view.CategoryBox.Items.Count - 1;
+            Assert(((CardRow)view.Cards.Items[0]).Items.Single().Value.Title == "Личные заметки", "Uncategorized sessions are filterable");
+            view.CategoryBox.SelectedIndex = 0;
+            Render(view, output, "gallery-wide", 1800, 900);
+            Assert(view.Cards.Items.Count == 2 && ((CardRow)view.Cards.Items[0]).Columns == 5,
+                "Wide screens can display five gallery columns");
             Click(view.ListMode);
             Render(view, output, "list");
+            Render(view, output, "list-small", 810, 560);
             Assert(view.Cards.Items.Count == names.Length, "Both modes keep sessions");
 
             var resource = new Uri("pack://application:,,,/Afterstate;component/Assets/Lake1.jpg");

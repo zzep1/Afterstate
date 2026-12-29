@@ -28,6 +28,8 @@ internal sealed class DesktopControls : IDisposable
 
     public bool InTray => _tray != null;
 
+    public void Notify(string message) => _tray?.Notify(message);
+
     public void Apply(Preferences next, Action persist)
     {
         if (!next.Shortcut.Valid) throw new InvalidDataException("Проверьте сочетание клавиш.");
@@ -95,22 +97,20 @@ internal sealed class DesktopControls : IDisposable
     private sealed class TrayIcon : IDisposable
     {
         private readonly Forms.NotifyIcon _icon = new();
-        private readonly Forms.ContextMenuStrip _menu = new();
+        private readonly TrayMenu _menu;
         private readonly Drawing.Icon _image;
 
         public TrayIcon(MainWindow owner)
         {
+            _menu = new TrayMenu(owner);
             _image = Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)
                 ?? (Drawing.Icon)Drawing.SystemIcons.Application.Clone();
             try
             {
-                _menu.Items.Add("Открыть Afterstate", null, (_, _) => owner.ShowFromTray());
-                _menu.Items.Add("Быстрое сохранение", null, (_, _) => owner.RequestQuickSave());
-                _menu.Items.Add(new Forms.ToolStripSeparator());
-                _menu.Items.Add("Выход", null, (_, _) => owner.ExitApplication());
                 _icon.Icon = _image;
                 _icon.Text = "Afterstate";
                 _icon.ContextMenuStrip = _menu;
+                _icon.BalloonTipClicked += (_, _) => owner.ShowFromTray();
                 _icon.MouseClick += (_, e) =>
                 {
                     if (e.Button == Forms.MouseButtons.Left) owner.ShowFromTray();
@@ -118,6 +118,12 @@ internal sealed class DesktopControls : IDisposable
                 _icon.Visible = true;
             }
             catch { Dispose(); throw; }
+        }
+
+        public void Notify(string message)
+        {
+            try { _icon.ShowBalloonTip(5000, "Afterstate", message, Forms.ToolTipIcon.Warning); }
+            catch (ExternalException) { } // The report remains accessible even if Explorer is unavailable.
         }
 
         public void Dispose()

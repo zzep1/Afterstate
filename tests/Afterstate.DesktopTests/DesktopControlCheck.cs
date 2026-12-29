@@ -17,7 +17,8 @@ internal static class DesktopControlCheck
         var data = new PreferenceStore(temp.FullName);
         var store = new SessionStore(Path.Combine(temp.FullName, "Sessions"));
         int scans = 0;
-        var view = new MainWindow(store, _ => throw new Exception("Unexpected launch"), data)
+        var launched = new List<SessionItem>();
+        var view = new MainWindow(store, launched.Add, data)
         {
             OpenPrograms = () =>
             {
@@ -110,7 +111,20 @@ internal static class DesktopControlCheck
                 "A successful rebind releases the old chord");
             view.ApplyPreferences(other with { SystemWide = false });
             Assert(Available(probe.Handle, other.Shortcut), "System shortcut is released while tray mode stays enabled");
+            var link = new SessionItem(ItemKind.Link, "https://example.org/study");
+            var saved = store.Save(new Session { Title = "Проверка трея", Items = [link] });
+            view.Reload();
             view.Close();
+            using (var menu = new TrayMenu(view))
+            {
+                menu.Show(new System.Drawing.Point(20, 20));
+                Assert(menu.Visible && !view.IsVisible, "Opening the Windows menu populates it without revealing the owner");
+                menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Single(i => Equals(i.Tag, saved.Id)).PerformClick();
+                menu.Close();
+                await Until(() => !view.Launching);
+                Assert(launched.SequenceEqual([link]) && !view.IsVisible && !closed && !view.HasReport,
+                    "A session starts while the WPF window remains hidden in tray mode");
+            }
             view.ShowFromTray();
             Assert(view.IsVisible && !closed, "The tray can restore the app independently of the global key");
             view.ApplyPreferences(other with { KeepInTray = false });

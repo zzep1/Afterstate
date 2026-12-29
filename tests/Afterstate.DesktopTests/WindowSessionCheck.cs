@@ -15,18 +15,25 @@ internal sealed class ModelDesktop : IWindowDesktop
     internal bool ReturnExisting;
     internal bool AllowClose = true;
     internal bool DelayWindow;
+    internal bool IgnorePlacement;
+    internal int AppearAfterScans;
     internal Dictionary<string, string> Aliases = [];
     private int _next = 1000001;
 
     public WorkArea[] Screens() => [Screen, new("Экран 2", 1365, 720)];
-    public AppWindow[] Scan() => Windows.ToArray();
+    public AppWindow[] Scan()
+    {
+        if (AppearAfterScans == 0) return Windows.ToArray();
+        AppearAfterScans--;
+        return [];
+    }
     public string? Target(SessionItem item) => Aliases.TryGetValue(item.Target, out var path) ? path : item.CanPosition ? item.Target : null;
     public WindowLayout? Read(AppWindow window) => Positions.GetValueOrDefault(window);
     public bool Activate(AppWindow window) => Windows.Contains(window);
     public bool Place(AppWindow window, WindowLayout layout)
     {
         Moves.Add(window);
-        Positions[window] = layout.On(Screen);
+        if (!IgnorePlacement) Positions[window] = layout.On(Screen);
         return true;
     }
     public bool RequestClose(AppWindow window) { CloseRequests.Add(window); return AllowClose; }
@@ -189,6 +196,27 @@ internal static class WindowSessionCheck
             Assert(batch.Reuse(configured), "A saved position can target a single existing window");
             await batch.FinishAsync(first, [configured], true, CancellationToken.None);
             Assert(fake.Positions.Values.Single() == layout, "An existing unambiguous window receives the requested bounds");
+
+            (fake, owner) = await Active();
+            fake.IgnorePlacement = true;
+            batch = owner.Begin(true);
+            var stubborn = work with { Layout = layout };
+            batch.Open(stubborn);
+            detail = await batch.FinishAsync(next, [stubborn], true, CancellationToken.None);
+            Assert(batch.PlacementFailed && detail.Contains(work.Name) && !detail.Contains("Окон расставлено") &&
+                fake.CloseRequests.Count == 0, "A program ignoring placement is named and previous windows stay open");
+
+            fake = new ModelDesktop { Screen = new("Основной", 1365, 720), AppearAfterScans = 2 };
+            owner = new WindowSessions(fake, 2);
+            batch = owner.Begin(false);
+            batch.Open(configured);
+            detail = await batch.FinishAsync(first, [configured], true, CancellationToken.None);
+            Assert(!batch.PlacementFailed && detail.Contains("Окон расставлено") &&
+                fake.Positions.Values.Single() == layout.On(fake.Screen), "A slow window falls back to the resized primary display");
+            fake.Screen = layout.Area;
+            batch = owner.Begin(false);
+            await batch.FinishAsync(first, [configured], true, CancellationToken.None);
+            Assert(fake.Positions.Values.Single() == layout && !batch.PlacementFailed, "Reconnecting the saved monitor restores the original coordinates");
         }
         finally { temp.Delete(true); }
     }
