@@ -15,6 +15,7 @@ internal sealed class ModelDesktop : IWindowDesktop
     internal bool ReturnExisting;
     internal bool AllowClose = true;
     internal bool DelayWindow;
+    internal string? DelayedTarget;
     internal bool IgnorePlacement;
     internal int AppearAfterScans;
     internal Dictionary<string, string> Aliases = [];
@@ -55,7 +56,7 @@ internal sealed class ModelDesktop : IWindowDesktop
         if (item.Target == ErrorTarget) throw new IOException("Synthetic failure");
         if (!item.CanPosition || ReturnExisting) return null;
         var result = Add(item);
-        if (DelayWindow) Windows.Remove(result);
+        if (DelayWindow || item.Target == DelayedTarget) Windows.Remove(result);
         return result.Process;
     }
 }
@@ -217,6 +218,23 @@ internal static class WindowSessionCheck
             batch = owner.Begin(false);
             await batch.FinishAsync(first, [configured], true, CancellationToken.None);
             Assert(fake.Positions.Values.Single() == layout && !batch.PlacementFailed, "Reconnecting the saved monitor restores the original coordinates");
+
+            var slow = App("IDE");
+            var archive = new SessionItem(ItemKind.File, Path.Combine(temp.FullName, "archive.zip"));
+            File.WriteAllText(archive.Target, "test fixture");
+            var sessionA = store.Save(new Session { Title = "A", Items = [editor, slow, player] });
+            var sessionB = store.Save(new Session { Title = "B", Items = [editor, player, archive] });
+            fake = new ModelDesktop { DelayedTarget = slow.Target };
+            view = new MainWindow(store, _ => throw new Exception("Unexpected real launch"))
+                { Workspace = new WindowSessions(fake, 0) };
+            view.ApplyPreferences(new() { ClosePrevious = true });
+            await view.LaunchFromTrayAsync(sessionA.Id);
+            // The IDE is still loading when the first queue finishes. Its window appears afterwards.
+            var ide = fake.Positions.Keys.Single(w => w.Process.Matches(slow.Target));
+            fake.Windows.Add(ide);
+            await view.LaunchFromTrayAsync(sessionB.Id);
+            Assert(fake.CloseRequests.SequenceEqual([ide]) && fake.Starts.SequenceEqual([editor, slow, player, archive]) &&
+                !view.IsVisible, "A late IDE window closes on the next tray launch without relaunching the two shared apps");
         }
         finally { temp.Delete(true); }
     }
