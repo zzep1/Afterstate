@@ -68,6 +68,7 @@ public partial class MainWindow : Window
         else Banner.Background = null;
         Library.Visibility = _sessions.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         UpdateCategories();
+        Filter();
     }
 
     private sealed record CategoryChoice(string? Value)
@@ -86,15 +87,15 @@ public partial class MainWindow : Window
             .Select(name => new CategoryChoice(name)).ToList();
         CategoryBox.Visibility = categories.Any(c => c.Value != "") ? Visibility.Visible : Visibility.Collapsed;
         categories.Insert(0, new CategoryChoice(null));
-        if (CategoryBox.Items.Cast<CategoryChoice>().SequenceEqual(categories))
+        if (CategoryBox.Items.Cast<CategoryChoice>().SequenceEqual(categories)) return;
+        CategoryBox.SelectionChanged -= CategoryChanged;
+        try
         {
-            Filter();
-            return;
+            CategoryBox.ItemsSource = categories;
+            CategoryBox.SelectedIndex = Math.Max(0, categories.FindIndex(c =>
+                string.Equals(c.Value, previous, StringComparison.OrdinalIgnoreCase)));
         }
-        CategoryBox.ItemsSource = categories;
-        // CategoryChanged refreshes the cards once the selection has been restored.
-        CategoryBox.SelectedIndex = Math.Max(0, categories.FindIndex(c =>
-            string.Equals(c.Value, previous, StringComparison.OrdinalIgnoreCase)));
+        finally { CategoryBox.SelectionChanged += CategoryChanged; }
     }
 
     private void FrameResized(object sender, SizeChangedEventArgs e)

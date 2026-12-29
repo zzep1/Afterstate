@@ -6,6 +6,7 @@ using System.Windows.Interop;
 using Afterstate;
 using Afterstate.Core;
 using static Program;
+using Forms = System.Windows.Forms;
 
 // Optional integration check. Use only our own window handles and a temporary
 // settings folder. Never send keyboard input to the user's desktop.
@@ -119,11 +120,30 @@ internal static class DesktopControlCheck
             {
                 menu.Show(new System.Drawing.Point(20, 20));
                 Assert(menu.Visible && !view.IsVisible, "Opening the Windows menu populates it without revealing the owner");
-                menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Single(i => Equals(i.Tag, saved.Id)).PerformClick();
+                menu.Items.Cast<Forms.ToolStripItem>().Single(i => Equals(i.Tag, saved.Id)).PerformClick();
                 menu.Close();
                 await Until(() => !view.Launching);
                 Assert(launched.SequenceEqual([link]) && !view.IsVisible && !closed && !view.HasReport,
                     "A session starts while the WPF window remains hidden in tray mode");
+
+                for (int i = 1; i <= 23; i++)
+                    store.Save(new Session { Title = $"Проект {i:D2}", Items = [link with { Target = $"https://example.org/{i}" }] });
+                view.Reload();
+                menu.Show(new System.Drawing.Point(20, 20));
+                var all = menu.Items.OfType<Forms.ToolStripMenuItem>().Single(i => i.HasDropDownItems);
+                all.ShowDropDown();
+                var pages = all.DropDownItems.OfType<Forms.ToolStripMenuItem>().ToArray();
+                Assert(pages.Length == 2 && pages.All(page => page.DropDownItems.Count == 1),
+                    "A large tray library starts with lazy submenus");
+                pages[1].ShowDropDown();
+                var target = store.Load().Sessions.OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase).Last();
+                Assert(pages[1].DropDownItems.Count == 4 && pages[0].DropDownItems.Count == 1,
+                    "Only the requested range gets populated");
+                pages[1].DropDownItems.Cast<Forms.ToolStripItem>().Single(i => Equals(i.Tag, target.Id)).PerformClick();
+                menu.Close();
+                await Until(() => !view.Launching);
+                Assert(launched.Count == 2 && launched[1] == target.Items.Single() && !view.IsVisible,
+                    "Clicking a nested tray item launches the saved session without showing Afterstate");
             }
             view.ShowFromTray();
             Assert(view.IsVisible && !closed, "The tray can restore the app independently of the global key");
@@ -143,7 +163,7 @@ internal static class DesktopControlCheck
         var start = Environment.TickCount64;
         while (!ready())
         {
-            if (Environment.TickCount64 - start > 5000) throw new TimeoutException("Timed out waiting for the quick-save screen.");
+            if (Environment.TickCount64 - start > 5000) throw new TimeoutException("Timed out waiting for the desktop action.");
             await Task.Delay(25);
         }
     }

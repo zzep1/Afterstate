@@ -76,6 +76,7 @@ public partial class MainWindow
         using var stop = new CancellationTokenSource();
         _running = stop;
         _report = null;
+        report.Warning = "";
         Dialog(report.Title, "Подготовка к запуску…", "Остановить");
         int current = 0;
         var progress = new Progress<SessionItem>(item =>
@@ -134,7 +135,8 @@ public partial class MainWindow
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    report.Warning += $" Не удалось обновить дату запуска. {ex.Message}";
+                    if (report.Warning.Length > 0) report.Warning += "\n";
+                    report.Warning += $"Не удалось обновить дату запуска. {ex.Message}";
                 }
             }
         }

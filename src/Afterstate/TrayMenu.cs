@@ -12,6 +12,7 @@ internal sealed class TrayMenu(MainWindow window) : Forms.ContextMenuStrip
 
     protected override void OnOpening(CancelEventArgs e)
     {
+        ShowItemToolTips = true;
         Rebuild();
         e.Cancel = false; // The menu is empty before the first right click.
         base.OnOpening(e);
@@ -67,7 +68,9 @@ internal sealed class TrayMenu(MainWindow window) : Forms.ContextMenuStrip
 
         var all = new Forms.ToolStripMenuItem($"Все сессии ({sessions.Length})");
         Items.Add(all);
-        var ordered = sessions.OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase).ToArray();
+        var ordered = sessions.OrderBy(s => s.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(s => s.Category, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(s => s.Created).ThenBy(s => s.Id).ToArray();
         if (sessions.Length <= PageSize)
         {
             foreach (var session in ordered) all.DropDownItems.Add(Entry(session));
@@ -77,7 +80,9 @@ internal sealed class TrayMenu(MainWindow window) : Forms.ContextMenuStrip
         // Build only the requested page of a large library.
         foreach (var page in ordered.Chunk(PageSize))
         {
-            var range = new Forms.ToolStripMenuItem($"{Short(page[0].Title, 18)}  …  {Short(page[^1].Title, 18)}");
+            int first = all.DropDownItems.Count * PageSize + 1;
+            var range = new Forms.ToolStripMenuItem(
+                $"{first}–{first + page.Length - 1}   {Short(page[0].Title, 18)}  …  {Short(page[^1].Title, 18)}");
             range.DropDownItems.Add("…");
             range.DropDownOpening += (_, _) =>
             {
